@@ -1,19 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
-  <defs>
-    <linearGradient id="bgB" x1="0" y1="0" x2="0" y2="256" gradientUnits="userSpaceOnUse">
-      <stop offset="0" stop-color="#1a1e33"/>
-      <stop offset="1" stop-color="#0c0e18"/>
-    </linearGradient>
-    <filter id="glowB" x="-40%" y="-40%" width="180%" height="180%">
-      <feDropShadow dx="0" dy="0" stdDeviation="7" flood-color="#6b78ff" flood-opacity="0.85"/>
-    </filter>
-  </defs>
-  <rect width="256" height="256" rx="58" fill="url(#bgB)"/>
-  <rect x="7" y="7" width="242" height="242" rx="52" fill="none" stroke="#39406b" stroke-width="3"/>
-  <g fill="none" stroke="#8b96ff" stroke-width="16" stroke-linecap="round" stroke-linejoin="round" filter="url(#glowB)">
-    <path d="M103 80v-5a17 17 0 0 1 17-17h16a17 17 0 0 1 17 17v5"/>
-    <rect x="58" y="80" width="140" height="98" rx="20"/>
-    <path d="M58 132h140"/>
-  </g>
-  <rect x="113" y="118" width="30" height="28" rx="9" fill="#cfd5ff"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+      <title>XY-Toolbox · T4 C1 琥珀锻铜</title>
+      <rect x="8" y="8" width="240" height="240" rx="54" fill="#171412"/>
+      <rect x="15" y="15" width="226" height="226" rx="47" fill="none" stroke="#362f28" stroke-width="2"/>
+      <path fill="none" stroke="#f5efe4" stroke-width="11" stroke-opacity="0.9" d="M195.6 67.1A91 91 0 0 1 102.9 215.5"/>
+      <path fill="none" stroke="#f5efe4" stroke-width="11" stroke-opacity="0.9" d="M60.4 188.9A91 91 0 0 1 153.1 40.5"/>
+      <g transform="translate(176.2 50.8) rotate(32)" fill="#e89236"><rect x="-11" y="-5.5" width="22" height="4" rx="1.5"/><rect x="-11" y="1.5" width="22" height="4" rx="1.5"/></g><g transform="translate(79.8 205.2) rotate(212)" fill="#e89236"><rect x="-11" y="-5.5" width="22" height="4" rx="1.5"/><rect x="-11" y="1.5" width="22" height="4" rx="1.5"/></g>
+      <path fill="#f5efe4" d="M70.4 82.4 L92.5 82.4 Q95.2 82.4 97.2 85.1 L120 114.6 C112.6 121.3 111.9 134 118.6 142.7 L97.2 170.9 Q95.2 173.6 92.5 173.6 L70.4 173.6 Q67 173.6 69 170.2 L101.2 130.7 Q103.9 128 101.2 125.3 L69 85.8 Q67 82.4 70.4 82.4 Z"/><path fill="#b55814" d="M146.1 103.9 L172.9 103.9 L156.1 124.7 Q154.1 127.3 154.1 131.4 L154.1 170.2 Q154.1 173.6 150.8 173.6 L133.4 173.6 Q130 173.6 130 170.2 L130 146.1 Q130 141.4 126.7 138.1 L122 133.4 Q118.6 130 122 126 Z"/><path fill="#e88b2d" d="M146.1 103.9 L172.9 103.9 L156.1 124.7 Q154.1 127.3 154.1 131.4 L154.1 150.8 C146.1 141.4 136 130 128 124 Q124 122.6 121.3 130.7 Q120 128 122 126 Z"/><path fill="#f5a649" d="M164.9 82.4 L187 82.4 Q190.3 82.4 187.6 85.8 L177.6 97.9 L150.8 97.9 L160.8 85.1 Q162.8 82.4 164.9 82.4 Z"/>
+    </svg>

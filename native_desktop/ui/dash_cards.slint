@@ -1,0 +1,541 @@
+import { ComboBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct DashHiddenCard { id: string, title: string }
+export struct DashImgSlot { id: string, title: string, has-img: bool, img: image, fit: string, fit-label: string, status: string, busy: bool }
+
+export global DashExtra {
+    // Layout editing state (order & hidden persisted via GET -> merge -> POST -> readback on /api/appearance).
+    in property <bool> editing: false;
+    in property <bool> saving: false;
+    in property <int> visible-count: 0;
+    in property <string> edit-notice;
+    in property <string> edit-error;
+    in property <string> drag-source;
+    in property <string> drag-target;
+    in-out property <float> drag-x: 0;
+    in-out property <float> drag-y: 0;
+    in-out property <float> drag-w: 240;
+    in-out property <float> drag-h: 120;
+    in-out property <string> drag-title;
+    in property <[DashHiddenCard]> hidden-cards;
+    callback enter-edit();
+    callback save-edit();
+    callback cancel-edit();
+    callback move-card(string, int);
+    callback hide-card(string);
+    callback add-card(string);
+    callback resize-card(string, int, int);
+    callback set-card-size(string, int, int);
+    callback report-card-rect(string, float, float, float, float);
+    callback begin-drag(string);
+    callback drag-move(float, float);
+    callback end-drag(bool);
+
+    // Custom image cards (img-1 .. img-4, default hidden).
+    in property <DashImgSlot> img-1;
+    in property <DashImgSlot> img-2;
+    in property <DashImgSlot> img-3;
+    in property <DashImgSlot> img-4;
+    callback pick-image(string);
+    callback cycle-image-fit(string);
+    callback remove-image(string);
+
+    // Request ripple card (default hidden).
+    in-out property <float> ripple-w: 640;
+    in property <[string]> ripple-agent-labels: ["全部 Agent"];
+    in-out property <int> ripple-agent-index: 0;
+    in property <string> ripple-agent-label: "全部 Agent";
+    in property <string> ripple-count-label: "— 次请求";
+    in property <string> ripple-status: "加载中…";
+    in property <string> ripple-base-path;
+    in property <string> ripple-ok-path;
+    in property <string> ripple-bad-path;
+    in property <string> ripple-bad-dots;
+    in property <[string]> ripple-x-labels: ["30 分钟前", "20 分钟前", "10 分钟前", "现在"];
+    callback ripple-resized();
+    callback pick-ripple-agent();
+
+    // Hover tooltips for area, rate-vt, heatmap, and ripple charts.
+    in property <bool> area-tip-show: false;
+    in property <float> area-tip-x: 0;
+    in property <string> area-tip-title;
+    in property <string> area-tip-body;
+    callback hover-area(float, float);
+    callback leave-area();
+
+    in property <bool> vt-tip-show: false;
+    in property <float> vt-tip-x: 0;
+    in property <string> vt-tip-title;
+    in property <string> vt-tip-body;
+    callback hover-vt(float, float);
+    callback leave-vt();
+
+    in property <bool> hm-tip-show: false;
+    in property <float> hm-tip-x: 0;
+    in property <float> hm-tip-y: 0;
+    in property <string> hm-tip-title;
+    in property <string> hm-tip-body;
+    callback hover-hm(float, float, float, float);
+    callback leave-hm();
+
+    in property <bool> ripple-tip-show: false;
+    in property <float> ripple-tip-x: 0;
+    in property <string> ripple-tip-title;
+    in property <string> ripple-tip-body;
+    callback hover-ripple(float, float);
+    callback leave-ripple();
+}
+
+component ExtraBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> accent: false;
+    in property <bool> compact: false;
+    callback clicked;
+    function press() { if root.enabled { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: txt.preferred-width + (root.compact ? 12px : 18px);
+    preferred-width: self.min-width;
+    height: root.compact ? 22px : 26px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: root.compact ? 5px : 7px;
+    border-width: 1px;
+    border-color: keys.has-focus || root.accent ? Theme.acc : Theme.hair;
+    background: root.accent ? Theme.acc-soft : root.enabled && tap.has-hover ? Theme.s3 : Theme.s2;
+    opacity: root.enabled ? 1 : 0.45;
+    txt := Text {
+        text: root.text;
+        color: root.accent ? Theme.acc-tx : Theme.tx;
+        font-size: root.compact ? 11px : 12px;
+        font-weight: root.accent ? 600 : 400;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.press(); return accept; }
+            return reject;
+        }
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.press(); } }
+}
+
+component ExtraChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent: false;
+    height: 22px;
+    min-width: lbl.preferred-width + 14px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: root.accent ? Theme.acc-soft : Theme.s2;
+    border-width: 1px;
+    border-color: Theme.hair;
+    lbl := Text {
+        text: root.text;
+        color: root.accent ? Theme.acc-tx : Theme.tx2;
+        font-size: 11px;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component DashTipBox inherits Rectangle {
+    in property <float> anchor-x: 0;
+    in property <float> anchor-y: 0;
+    in property <length> parent-w: 400px;
+    in property <length> parent-h: 200px;
+    in property <string> title;
+    in property <string> body;
+    in property <length> box-max-w: 220px;
+    property <length> raw-x: root.anchor-x * 1px + 12px;
+    property <length> flipped-x: root.anchor-x * 1px - root.width - 12px;
+    width: min(root.box-max-w, max(140px, root.parent-w - 12px));
+    height: min(max(40px, root.parent-h - 12px), box-layout.preferred-height);
+    clip: true;
+    x: (root.raw-x + root.width > root.parent-w - 6px)
+        ? max(6px, min(root.parent-w - root.width - 6px, root.flipped-x))
+        : max(6px, min(root.parent-w - root.width - 6px, root.raw-x));
+    y: max(6px, min(root.parent-h - root.height - 6px, root.anchor-y * 1px));
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.acc;
+    background: Theme.s1;
+    box-layout := VerticalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        padding: 8px;
+        spacing: 4px;
+        Text { text: root.title; color: Theme.acc-tx; font-size: 11px; font-weight: 700; wrap: word-wrap; }
+        Text { text: root.body; color: Theme.tx; font-size: 11px; wrap: word-wrap; }
+    }
+}
+
+export component DashEditBar inherits Rectangle {
+    visible: DashExtra.editing || DashExtra.edit-notice != "" || DashExtra.edit-error != "";
+    height: self.visible ? self.preferred-height : 0px;
+    border-radius: 8px;
+    border-width: DashExtra.editing ? 1px : 0px;
+    border-color: Theme.acc;
+    background: DashExtra.editing ? Theme.acc-soft : Theme.s1;
+    VerticalLayout {
+        padding-left: self.visible ? 10px : 0px;
+        padding-right: self.visible ? 10px : 0px;
+        padding-top: self.visible ? 5px : 0px;
+        padding-bottom: self.visible ? 5px : 0px;
+        spacing: 4px;
+        if !DashExtra.editing && DashExtra.edit-notice != "": Text {
+            text: DashExtra.edit-notice;
+            color: Theme.acc-tx;
+            font-size: 12px;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if DashExtra.editing: Text {
+            text: DashExtra.saving ? "正在保存布局与尺寸并核对…" : "编辑中：拖动 ≡ 手柄调整顺序 · 拖动右/下/右下边缘或点 宽±/高± 调大小 · 点 × 隐藏";
+            color: Theme.acc-tx;
+            font-size: 12px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if DashExtra.edit-error != "": Text {
+            text: DashExtra.edit-error;
+            color: Theme.tx;
+            font-size: 12px;
+            font-weight: 600;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component DashEditHandle inherits Rectangle {
+    in property <string> kind;
+    in property <string> title;
+    in property <int> order-index: 0;
+    in property <int> span-w: 4;
+    in property <int> span-h: 3;
+    in property <length> slot-x: 0px;
+    in property <length> slot-y: 0px;
+    in property <length> slot-w: 240px;
+    in property <length> slot-h: 120px;
+    in property <bool> is-drop-target: false;
+    height: 26px;
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: root.is-drop-target ? Theme.acc : Theme.hair;
+    background: root.is-drop-target ? Theme.acc-soft : Theme.s3;
+    HorizontalLayout {
+        padding-left: 6px; padding-right: 4px; spacing: 3px;
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 0px;
+            accessible-role: button;
+            accessible-label: "拖动卡片 " + root.title;
+            accessible-action-default => { }
+            HorizontalLayout {
+                spacing: 4px;
+                Text { text: "≡"; color: Theme.acc-tx; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                if root.width >= 250px: Text {
+                    text: root.is-drop-target ? "释放插入「" + root.title + "」前" : root.title;
+                    color: root.is-drop-target ? Theme.acc-tx : Theme.tx;
+                    font-size: 11px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                }
+                if root.width >= 150px: Text {
+                    text: root.span-w + "×" + root.span-h;
+                    color: Theme.tx2;
+                    font-size: 10px; vertical-alignment: center;
+                }
+            }
+            handle-tap := TouchArea {
+                enabled: !DashExtra.saving;
+                mouse-cursor: move;
+                property <float> start-px: 0;
+                property <float> start-py: 0;
+                property <float> start-sx: 0;
+                property <float> start-sy: 0;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        self.start-px = (self.absolute-position.x + self.mouse-x) / 1px;
+                        self.start-py = (self.absolute-position.y + self.mouse-y) / 1px;
+                        self.start-sx = root.slot-x / 1px;
+                        self.start-sy = root.slot-y / 1px;
+                        DashExtra.drag-x = self.start-sx;
+                        DashExtra.drag-y = self.start-sy;
+                        DashExtra.drag-w = root.slot-w / 1px;
+                        DashExtra.drag-h = root.slot-h / 1px;
+                        DashExtra.drag-title = root.title;
+                        DashExtra.begin-drag(root.kind);
+                    } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                        DashExtra.end-drag(true);
+                    } else if event.kind == PointerEventKind.cancel {
+                        DashExtra.end-drag(false);
+                    }
+                }
+                moved => {
+                    if self.pressed {
+                        let px = (self.absolute-position.x + self.mouse-x) / 1px;
+                        let py = (self.absolute-position.y + self.mouse-y) / 1px;
+                        DashExtra.drag-x = self.start-sx + (px - self.start-px);
+                        DashExtra.drag-y = self.start-sy + (py - self.start-py);
+                        DashExtra.drag-move(px, py);
+                    }
+                }
+            }
+        }
+        if root.width >= 290px: ExtraBtn {
+            text: "宽-";
+            label: "缩窄 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving && root.span-w > 2;
+            clicked => { DashExtra.resize-card(root.kind, -1, 0); }
+        }
+        if root.width >= 210px: ExtraBtn {
+            text: "宽+";
+            label: "加宽 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving && root.span-w < 12;
+            clicked => { DashExtra.resize-card(root.kind, 1, 0); }
+        }
+        if root.width >= 290px: ExtraBtn {
+            text: "高-";
+            label: "减高 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving && root.span-h > 2;
+            clicked => { DashExtra.resize-card(root.kind, 0, -1); }
+        }
+        if root.width >= 210px: ExtraBtn {
+            text: "高+";
+            label: "增高 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving && root.span-h < 20;
+            clicked => { DashExtra.resize-card(root.kind, 0, 1); }
+        }
+        if root.width >= 245px: ExtraBtn {
+            text: "←";
+            label: "前移 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving && root.order-index > 0;
+            clicked => { DashExtra.move-card(root.kind, -1); }
+        }
+        if root.width >= 245px: ExtraBtn {
+            text: "→";
+            label: "后移 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving && root.order-index + 1 < DashExtra.visible-count;
+            clicked => { DashExtra.move-card(root.kind, 1); }
+        }
+        ExtraBtn {
+            text: "×";
+            label: "隐藏 " + root.title;
+            compact: true;
+            enabled: !DashExtra.saving;
+            clicked => { DashExtra.hide-card(root.kind); }
+        }
+    }
+}
+
+export component DashHiddenTray inherits Rectangle {
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.acc;
+    background: Theme.s1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "已隐藏的卡片"; color: Theme.tx; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            ExtraChip { text: "" + DashExtra.hidden-cards.length + " 张"; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if DashExtra.hidden-cards.length == 0: Text {
+            text: "当前没有已隐藏的卡片";
+            color: Theme.tx2; font-size: 12px;
+        }
+        for item in DashExtra.hidden-cards: Rectangle {
+            height: 34px; border-radius: 7px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+            HorizontalLayout {
+                padding-left: 10px; padding-right: 8px; spacing: 8px;
+                Text { text: item.title; color: Theme.tx; font-size: 13px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                Text { text: item.id; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                VerticalLayout {
+                    alignment: center;
+                    ExtraBtn {
+                        text: "添加";
+                        label: "添加卡片 " + item.title;
+                        compact: true;
+                        accent: true;
+                        enabled: !DashExtra.saving;
+                        clicked => { DashExtra.add-card(item.id); }
+                    }
+                }
+            }
+        }
+    }
+}
+
+export component RippleCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 14px; spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "请求波"; color: Theme.tx; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+            Text { text: "最近 30 分钟 · 每根竖线是一次请求"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            ComboBox {
+                width: 136px;
+                enabled: !DashExtra.editing;
+                model: DashExtra.ripple-agent-labels;
+                current-index <=> DashExtra.ripple-agent-index;
+                selected => { DashExtra.pick-ripple-agent(); }
+            }
+            ExtraChip { text: DashExtra.ripple-count-label; accent: true; }
+        }
+        if DashExtra.ripple-status != "": Text { text: DashExtra.ripple-status; color: Theme.tx2; font-size: 12px; }
+        if DashExtra.ripple-status == "": VerticalLayout {
+            spacing: 4px;
+            plot := Rectangle {
+                height: 120px; border-radius: 6px; background: Theme.s2; clip: true;
+                // Only read width inside Timer.triggered to avoid Slint layout binding loops.
+                Timer {
+                    interval: 100ms; running: true;
+                    triggered => {
+                        if parent.width / 1px > 50 && DashExtra.ripple-w != parent.width / 1px {
+                            DashExtra.ripple-w = parent.width / 1px;
+                            DashExtra.ripple-resized();
+                        }
+                    }
+                }
+                if DashExtra.ripple-base-path != "": Path {
+                    x: -0.5px; y: -0.5px; width: parent.width + 1px; height: parent.height + 1px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashExtra.ripple-w; viewbox-height: 120;
+                    commands: DashExtra.ripple-base-path;
+                    stroke: Theme.hair; stroke-width: 1px; fill: transparent;
+                }
+                if DashExtra.ripple-ok-path != "": Path {
+                    x: -0.9px; y: -0.9px; width: parent.width + 1.8px; height: parent.height + 1.8px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashExtra.ripple-w; viewbox-height: 120;
+                    commands: DashExtra.ripple-ok-path;
+                    stroke: Theme.tx2; stroke-width: 1.8px; fill: transparent; opacity: 0.85;
+                }
+                if DashExtra.ripple-bad-path != "": Path {
+                    x: -1.1px; y: -1.1px; width: parent.width + 2.2px; height: parent.height + 2.2px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashExtra.ripple-w; viewbox-height: 120;
+                    commands: DashExtra.ripple-bad-path;
+                    stroke: Theme.acc; stroke-width: 2.2px; fill: transparent;
+                }
+                if DashExtra.ripple-bad-dots != "": Path {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashExtra.ripple-w; viewbox-height: 120;
+                    commands: DashExtra.ripple-bad-dots;
+                    fill: Theme.acc; stroke: transparent;
+                }
+                if DashExtra.ripple-tip-show && !DashExtra.editing: Rectangle {
+                    x: max(0px, min(parent.width - 1px, DashExtra.ripple-tip-x * 1px));
+                    y: 0px; width: 1px; height: parent.height;
+                    background: Theme.acc; opacity: 0.75;
+                }
+                TouchArea {
+                    x: 0px; y: 0px; width: parent.width; height: parent.height;
+                    enabled: !DashExtra.editing;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.move && self.has-hover {
+                            DashExtra.hover-ripple(self.mouse-x / 1px, self.width / 1px);
+                        }
+                    }
+                    changed has-hover => {
+                        if self.has-hover {
+                            DashExtra.hover-ripple(self.mouse-x / 1px, self.width / 1px);
+                        } else {
+                            DashExtra.leave-ripple();
+                        }
+                    }
+                }
+            }
+            axis := Rectangle {
+                height: 14px;
+                for lbl[i] in DashExtra.ripple-x-labels: Text {
+                    x: max(0px, min(axis.width - self.width, axis.width * (i / max(1, DashExtra.ripple-x-labels.length - 1)) - self.width / 2));
+                    text: lbl; color: Theme.tx2; font-size: 10px;
+                }
+            }
+        }
+    }
+    if DashExtra.ripple-tip-show && !DashExtra.editing: DashTipBox {
+        anchor-x: DashExtra.ripple-tip-x + 14;
+        anchor-y: 44;
+        parent-w: root.width;
+        parent-h: root.height;
+        title: DashExtra.ripple-tip-title;
+        body: DashExtra.ripple-tip-body;
+    }
+}
+
+export component ImgCard inherits Rectangle {
+    in property <string> slot-id;
+    property <DashImgSlot> slot: root.slot-id == "img-1" ? DashExtra.img-1
+        : root.slot-id == "img-2" ? DashExtra.img-2
+        : root.slot-id == "img-3" ? DashExtra.img-3
+        : DashExtra.img-4;
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; horizontal-stretch: 1;
+    VerticalLayout {
+        padding: 12px; spacing: 8px;
+        HorizontalLayout {
+            spacing: 5px;
+            Text { text: root.slot.title; color: Theme.tx2; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            ExtraBtn {
+                text: "选择图片";
+                label: "为" + root.slot.title + "选择图片";
+                compact: true;
+                enabled: !DashExtra.editing && !root.slot.busy;
+                clicked => { DashExtra.pick-image(root.slot-id); }
+            }
+            if root.slot.has-img: ExtraBtn {
+                text: root.slot.fit-label;
+                label: "切换" + root.slot.title + "填充方式";
+                compact: true;
+                enabled: !DashExtra.editing && !root.slot.busy;
+                clicked => { DashExtra.cycle-image-fit(root.slot-id); }
+            }
+            if root.slot.has-img: ExtraBtn {
+                text: "移除";
+                label: "移除" + root.slot.title + "图片";
+                compact: true;
+                enabled: !DashExtra.editing && !root.slot.busy;
+                clicked => { DashExtra.remove-image(root.slot-id); }
+            }
+        }
+        Rectangle {
+            height: 168px; border-radius: 8px; background: Theme.s2; border-width: 1px; border-color: Theme.hair; clip: true;
+            if root.slot.has-img: Image {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+                source: root.slot.img;
+                image-fit: root.slot.fit == "cover" ? ImageFit.cover : root.slot.fit == "fill" ? ImageFit.fill : ImageFit.contain;
+            }
+            if !root.slot.has-img: VerticalLayout {
+                alignment: center; spacing: 6px; padding: 12px;
+                Text { text: "暂无图片"; color: Theme.tx; font-size: 14px; font-weight: 600; horizontal-alignment: center; }
+                Text { text: "点击上方「选择图片」上传 PNG / JPEG / WebP / BMP / GIF（不支持 SVG）"; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+            }
+        }
+        if root.slot.status != "": Text {
+            text: root.slot.status;
+            color: Theme.acc-tx; font-size: 11px; wrap: word-wrap;
+        }
+    }
+}

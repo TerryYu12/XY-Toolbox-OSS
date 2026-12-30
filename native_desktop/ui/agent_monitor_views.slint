@@ -1,0 +1,642 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct MonitorDiffLine { text: string, kind: int } // 0=ctx, 1=add, 2=del, 3=hunk
+
+export struct MonitorEventView {
+    event-key: string,
+    kind: int,       // 0=commentary, 1=command, 2=file_change
+    title: string,
+    pill: string,
+    pill-level: int, // 0=none, 1=ok, 2=run/mod, 3=err/del
+    output: string,
+    expanded: bool,
+    diff-lines: [MonitorDiffLine],
+}
+
+export struct MonitorFileChip { mark: string, path: string }
+
+export struct MonitorTurnView {
+    turn-index: int,
+    clock: string,
+    dispatcher: string,
+    dispatcher-model: string,
+    worker-full: string,
+    worker-model: string,
+    prompt-key: string,
+    prompt-preview: string,
+    prompt-long: bool,
+    prompt-expanded: bool,
+    prompt-line-count: int,
+    trace-key: string,
+    trace-summary: string,
+    trace-running: bool,
+    trace-expanded: bool,
+    has-trace: bool,
+    events: [MonitorEventView],
+    final-message: string,
+    files: [MonitorFileChip],
+}
+
+export struct MonitorSessionItem {
+    sid: string,
+    worker-label: string,
+    worker-kind: int, // 1=codex, 2=agy, 3=claude, 4=other
+    title: string,
+    meta: string,
+    updated: string,
+    running: bool,
+    selected: bool,
+    worktree: string,
+}
+
+export struct MonitorProjectGroup {
+    key: string,
+    label: string,
+    count: int,
+    collapsed: bool,
+    sessions: [MonitorSessionItem],
+}
+
+export global MonitorState {
+    in property <int> total-count: 0;
+    in property <int> running-count: 0;
+    in property <int> codex-count: 0;
+    in property <int> agy-count: 0;
+    in property <int> claude-count: 0;
+    in property <string> active-account-summary;
+    in property <string> quota-summary;
+
+    in property <[MonitorProjectGroup]> project-groups;
+    in property <bool> has-selected: false;
+    in property <string> thread-sid;
+    in property <string> thread-worker-label;
+    in property <int> thread-worker-kind: 1;
+    in property <string> thread-title;
+    in property <bool> thread-running: false;
+    in property <string> thread-sub;
+    in property <string> thread-cwd;
+    in property <[MonitorTurnView]> turns;
+
+    in-out property <string> intervene-text;
+    in-out property <int> intervene-mode: 0; // 0=追加指令, 1=纠正方向
+    in property <string> intervene-status;
+
+    callback select-monitor-session(string);
+    callback toggle-project(string);
+    callback toggle-expand(string, bool, bool);
+    callback send-intervention(int, string);
+    callback abort-session();
+}
+
+component FilterChip inherits Rectangle {
+    in property <string> label;
+    in property <int> count: -1;
+    in property <bool> active: false;
+    callback clicked;
+    height: 28px;
+    min-width: row.preferred-width + 20px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: 14px;
+    border-width: 1px;
+    border-color: root.active ? Theme.acc : Theme.hair;
+    background: root.active ? Theme.acc : (tap.has-hover ? Theme.s3 : Theme.s1);
+    row := HorizontalLayout {
+        padding-left: 10px; padding-right: 10px; spacing: 5px;
+        Text {
+            text: root.label;
+            color: root.active ? (Theme.key == "warp" ? Theme.bg : #ffffff) : Theme.tx;
+            font-size: 12px; font-weight: root.active ? 700 : 500;
+            vertical-alignment: center;
+        }
+        if root.count >= 0: Text {
+            text: "\{root.count}";
+            color: root.active ? (Theme.key == "warp" ? Theme.bg : #ffffff) : Theme.tx2;
+            font-size: 11px; font-weight: 700;
+            vertical-alignment: center;
+        }
+    }
+    tap := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component WorkerBadge inherits Rectangle {
+    in property <string> label;
+    in property <int> kind: 1; // 1=codex, 2=agy, 3=claude, 4=other
+    height: 20px;
+    min-width: lbl.preferred-width + 12px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: kind == 1 ? #2E5BA8 : kind == 2 ? #7C3AED : kind == 3 ? #B5581A : Theme.hair;
+    background: kind == 1 ? #2E5BA822 : kind == 2 ? #7C3AED22 : kind == 3 ? #B5581A22 : Theme.s3;
+    lbl := Text {
+        text: root.label;
+        color: kind == 1 ? (Theme.key == "sepia" ? #1D4ED8 : #60A5FA)
+             : kind == 2 ? (Theme.key == "sepia" ? #6D28D9 : #C084FC)
+             : kind == 3 ? (Theme.key == "sepia" ? #9A3412 : #FB923C)
+             : Theme.tx2;
+        font-size: 10px; font-weight: 700;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+component ActionButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <bool> accent: false;
+    callback clicked;
+    height: 30px;
+    min-width: lbl.preferred-width + 20px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: 9px;
+    border-width: 1px;
+    border-color: root.accent || root.active ? Theme.acc : Theme.hair;
+    background: root.accent ? Theme.acc : root.active ? Theme.acc-soft : (tap.has-hover ? Theme.s3 : Theme.s1);
+    lbl := Text {
+        text: root.text;
+        color: root.accent ? (Theme.key == "warp" ? Theme.bg : #ffffff) : root.active ? Theme.acc-tx : Theme.tx;
+        font-size: 12px; font-weight: root.accent || root.active ? 700 : 500;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    tap := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component AgentMonitorView inherits Rectangle {
+    in-out property <int> agent-source: 0;
+    in-out property <string> agent-query;
+    in-out property <bool> agent-follow: true;
+    in property <string> running: "0";
+    in property <string> agent-status;
+    in property <bool> demo: false;
+    callback agent-filter();
+    callback refresh();
+
+    private property <bool> sidebar-open: true;
+
+    VerticalLayout {
+        spacing: 12px;
+
+        // Top Bar (Claude/Codex desktop minimalist bar)
+        HorizontalLayout {
+            spacing: 10px;
+            VerticalLayout {
+                width: 10px; alignment: center;
+                Rectangle {
+                    width: 8px; height: 8px; border-radius: 4px;
+                    background: MonitorState.running-count > 0 ? Theme.ok : Theme.acc;
+                }
+            }
+            Text { text: "实时监控"; color: Theme.tx; font-size: 21px; font-weight: 800; vertical-alignment: center; }
+            Rectangle {
+                height: 24px; min-width: live-lbl.preferred-width + 16px; border-radius: 12px;
+                background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                live-lbl := Text {
+                    text: root.demo ? "● 演示模式" : (root.agent-status != "" ? "● " + root.agent-status : "● 实时同步");
+                    color: MonitorState.running-count > 0 ? Theme.ok : Theme.tx2;
+                    font-size: 11px; font-weight: 600;
+                    width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            if MonitorState.quota-summary != "": Rectangle {
+                height: 24px; min-width: q-lbl.preferred-width + 16px; border-radius: 12px;
+                background: Theme.acc-soft; border-width: 1px; border-color: Theme.acc;
+                q-lbl := Text {
+                    text: MonitorState.quota-summary;
+                    color: Theme.acc-tx; font-size: 11px; font-weight: 700;
+                    width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            if MonitorState.active-account-summary != "": Text {
+                text: MonitorState.active-account-summary;
+                color: Theme.tx2; font-size: 11px; vertical-alignment: center;
+                horizontal-stretch: 1; overflow: elide;
+            }
+            if MonitorState.active-account-summary == "": Rectangle { horizontal-stretch: 1; }
+            Rectangle {
+                height: 28px; min-width: run-lbl.preferred-width + 16px; border-radius: 14px;
+                background: MonitorState.running-count > 0 ? #1E734722 : Theme.s2;
+                border-width: 1px; border-color: MonitorState.running-count > 0 ? Theme.ok : Theme.hair;
+                run-lbl := Text {
+                    text: "执行中 " + MonitorState.running-count;
+                    color: MonitorState.running-count > 0 ? Theme.ok : Theme.tx2;
+                    font-size: 11.5px; font-weight: 700;
+                    width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                }
+            }
+            ActionButton {
+                text: root.agent-follow ? "自动跟随 · 开" : "自动跟随 · 关";
+                active: root.agent-follow;
+                clicked => { root.agent-follow = !root.agent-follow; root.agent-filter(); }
+            }
+            ActionButton {
+                text: "立即同步"; accent: true;
+                clicked => { root.refresh(); }
+            }
+        }
+
+        // Two-Column Master-Detail Body
+        HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 14px;
+
+            // Left: Collapsible Session Drawer with embedded 4-way worker filter
+            if root.sidebar-open: Rectangle {
+                width: 300px; horizontal-stretch: 0;
+                border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 12px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text {
+                            text: "会话列表 · " + MonitorState.total-count;
+                            color: Theme.tx; font-size: 13px; font-weight: 800;
+                            horizontal-stretch: 1; vertical-alignment: center;
+                        }
+                        ActionButton {
+                            text: "◧ 收起";
+                            clicked => { root.sidebar-open = false; }
+                        }
+                    }
+                    LineEdit {
+                        placeholder-text: "搜索工程、会话、指令、worktree…";
+                        text <=> root.agent-query;
+                        edited => { root.agent-filter(); }
+                        accepted => { root.agent-filter(); }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        FilterChip {
+                            label: "全部"; count: MonitorState.total-count;
+                            active: root.agent-source == 0; horizontal-stretch: 1;
+                            clicked => { root.agent-source = 0; root.agent-filter(); }
+                        }
+                        FilterChip {
+                            label: "Codex"; count: MonitorState.codex-count;
+                            active: root.agent-source == 1; horizontal-stretch: 1;
+                            clicked => { root.agent-source = 1; root.agent-filter(); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        FilterChip {
+                            label: "AGY"; count: MonitorState.agy-count;
+                            active: root.agent-source == 2; horizontal-stretch: 1;
+                            clicked => { root.agent-source = 2; root.agent-filter(); }
+                        }
+                        FilterChip {
+                            label: "Sonnet"; count: MonitorState.claude-count;
+                            active: root.agent-source == 3; horizontal-stretch: 1;
+                            clicked => { root.agent-source = 3; root.agent-filter(); }
+                        }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start; spacing: 8px;
+                            if MonitorState.project-groups.length == 0: Text {
+                                text: "暂无匹配的派单会话";
+                                color: Theme.tx2; font-size: 12.5px;
+                                height: 60px; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            for grp in MonitorState.project-groups: VerticalLayout {
+                                spacing: 4px;
+                                // Collapsible Project Header
+                                Rectangle {
+                                    height: 28px; border-radius: 8px;
+                                    background: gtap.has-hover ? Theme.s2 : transparent;
+                                    HorizontalLayout {
+                                        padding-left: 8px; padding-right: 8px; spacing: 6px;
+                                        Text { text: grp.collapsed ? "▸" : "▾"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                                        Text { text: grp.label; color: Theme.tx2; font-size: 11.5px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                        Text { text: "\{grp.count}"; color: Theme.tx2; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+                                    }
+                                    gtap := TouchArea { mouse-cursor: pointer; clicked => { MonitorState.toggle-project(grp.key); } }
+                                }
+                                // Sessions in group
+                                if !grp.collapsed: VerticalLayout {
+                                    spacing: 4px;
+                                    for s in grp.sessions: Rectangle {
+                                        min-height: 58px; border-radius: 10px;
+                                        border-width: s.selected ? 1.5px : 1px;
+                                        border-color: s.selected ? Theme.acc : Theme.hair;
+                                        background: s.selected ? Theme.acc-soft : (stap.has-hover ? Theme.s2 : Theme.s1);
+                                        clip: true;
+                                        if s.selected: Rectangle { x: 0px; y: 6px; width: 3.5px; height: parent.height - 12px; border-radius: 2px; background: Theme.acc; }
+                                        VerticalLayout {
+                                            padding: 9px; padding-left: 11px; spacing: 4px;
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                WorkerBadge { label: s.worker-label; kind: s.worker-kind; }
+                                                Text {
+                                                    text: s.title; color: Theme.tx; font-size: 12.5px; font-weight: 700;
+                                                    horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+                                                }
+                                                if s.running: Rectangle {
+                                                    width: 8px; height: 8px; border-radius: 4px; background: Theme.ok;
+                                                }
+                                            }
+                                            HorizontalLayout {
+                                                spacing: 6px;
+                                                Text { text: s.meta; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
+                                                if s.updated != "": Text { text: s.updated; color: Theme.tx2; font-size: 10.5px; }
+                                            }
+                                        }
+                                        stap := TouchArea { mouse-cursor: pointer; clicked => { MonitorState.select-monitor-session(s.sid); } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Right: Thread Header & Multi-Turn Dispatch Feed
+            Rectangle {
+                horizontal-stretch: 1; min-width: 0px;
+                border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px;
+
+                    if !MonitorState.has-selected: VerticalLayout {
+                        vertical-stretch: 1; alignment: center; spacing: 6px;
+                        Text { text: "暂无匹配的 Agent 会话"; color: Theme.tx; font-size: 15px; font-weight: 700; horizontal-alignment: center; }
+                        Text { text: "等待 Codex / AGY / Claude 子代理写入日志…"; color: Theme.tx2; font-size: 12px; horizontal-alignment: center; }
+                    }
+
+                    // Thread Header
+                    if MonitorState.has-selected: VerticalLayout {
+                        vertical-stretch: 0;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            if !root.sidebar-open: ActionButton {
+                                text: "◫ 展开会话 (" + MonitorState.total-count + ")";
+                                clicked => { root.sidebar-open = true; }
+                            }
+                            WorkerBadge { label: MonitorState.thread-worker-label; kind: MonitorState.thread-worker-kind; }
+                            Text {
+                                text: MonitorState.thread-title;
+                                color: Theme.tx; font-size: 16px; font-weight: 800;
+                                horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+                            }
+                            if MonitorState.thread-running: Rectangle {
+                                height: 22px; min-width: 58px; border-radius: 11px; background: #1E734722;
+                                border-width: 1px; border-color: Theme.ok;
+                                Text { text: "● 执行中"; color: Theme.ok; font-size: 10.5px; font-weight: 700; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: MonitorState.thread-sub; color: Theme.tx2; font-size: 11.5px; overflow: elide; }
+                        if MonitorState.thread-cwd != "": Text { text: MonitorState.thread-cwd; color: Theme.tx2; font-size: 10.5px; overflow: elide; }
+                        Rectangle { height: 1px; background: Theme.hair; }
+                    }
+
+                    // Scrollable Turns Feed
+                    if MonitorState.has-selected: ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start; spacing: 16px; padding-right: 8px;
+                            for turn in MonitorState.turns: VerticalLayout {
+                                spacing: 10px;
+
+                                // 1. Right-aligned Dispatch Prompt Bubble
+                                HorizontalLayout {
+                                    spacing: 12px;
+                                    Rectangle { horizontal-stretch: 1; }
+                                    VerticalLayout {
+                                        max-width: 640px; spacing: 4px;
+                                        HorizontalLayout {
+                                            alignment: end; spacing: 8px;
+                                            if turn.clock != "": Text { text: turn.clock; color: Theme.tx2; font-size: 10.5px; }
+                                            Text { text: "第 " + turn.turn-index + " 轮派单"; color: Theme.tx2; font-size: 10.5px; }
+                                            if turn.dispatcher-model != "": Text { text: turn.dispatcher-model; color: Theme.tx2; font-size: 10.5px; }
+                                            Text { text: turn.dispatcher; color: Theme.acc-tx; font-size: 11px; font-weight: 700; }
+                                        }
+                                        Rectangle {
+                                            border-radius: 12px;
+                                            background: Theme.acc-soft; border-width: 1px; border-color: Theme.acc;
+                                            VerticalLayout {
+                                                padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 6px;
+                                                Text { text: turn.prompt-preview; color: Theme.tx; font-size: 12.5px; wrap: word-wrap; }
+                                                if turn.prompt-long: Rectangle {
+                                                    height: 24px; border-radius: 6px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                                                    Text {
+                                                        text: turn.prompt-expanded ? "收起完整派单内容 ▲" : "展开完整派单内容（共 " + turn.prompt-line-count + " 行）▾";
+                                                        color: Theme.acc-tx; font-size: 11px; font-weight: 600;
+                                                        width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                                                    }
+                                                    TouchArea { mouse-cursor: pointer; clicked => { MonitorState.toggle-expand(turn.prompt-key, false, false); } }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                // 2. Left-aligned Worker Execution Column
+                                VerticalLayout {
+                                    spacing: 6px;
+                                    HorizontalLayout {
+                                        spacing: 8px;
+                                        Text { text: turn.worker-full; color: Theme.tx; font-size: 11.5px; font-weight: 700; }
+                                        Text { text: turn.worker-model; color: Theme.tx2; font-size: 11px; }
+                                    }
+
+                                    // Collapsible Trace Panel
+                                    if turn.has-trace: Rectangle {
+                                        border-radius: 12px; background: Theme.s2;
+                                        border-width: 1px; border-color: turn.trace-running ? Theme.ok : Theme.hair;
+                                        VerticalLayout {
+                                            spacing: 0px;
+                                            Rectangle {
+                                                height: 34px;
+                                                HorizontalLayout {
+                                                    padding-left: 12px; padding-right: 12px; spacing: 8px;
+                                                    Text { text: turn.trace-running ? "✦" : "⚙"; color: turn.trace-running ? Theme.ok : Theme.acc-tx; font-size: 12px; vertical-alignment: center; }
+                                                    Text { text: turn.trace-summary; color: Theme.tx; font-size: 12px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                                    Text { text: turn.trace-expanded ? "▾" : "▸"; color: Theme.tx2; font-size: 12px; vertical-alignment: center; }
+                                                }
+                                                TouchArea { mouse-cursor: pointer; clicked => { MonitorState.toggle-expand(turn.trace-key, turn.trace-running, true); } }
+                                            }
+                                            if turn.trace-expanded: VerticalLayout {
+                                                padding: 10px; padding-top: 2px; spacing: 6px;
+                                                for ev in turn.events: VerticalLayout {
+                                                    spacing: 4px;
+                                                    // Commentary line
+                                                    if ev.kind == 0: Text {
+                                                        text: "· " + ev.title; color: Theme.tx2; font-size: 12px; wrap: word-wrap;
+                                                    }
+                                                    // Command box
+                                                    if ev.kind == 1: Rectangle {
+                                                        border-radius: 9px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                                                        VerticalLayout {
+                                                            spacing: 0px;
+                                                            Rectangle {
+                                                                height: 32px;
+                                                                clip: true;
+                                                                HorizontalLayout {
+                                                                    padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                                                    Text { text: "$"; color: Theme.tx2; font-size: 11.5px; font-weight: 700; vertical-alignment: center; }
+                                                                    Text { text: ev.title; color: Theme.tx; font-size: 11.5px; min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                                                    Rectangle {
+                                                                        height: 20px; min-width: c-pill.preferred-width + 12px; border-radius: 6px;
+                                                                        background: ev.pill-level == 1 ? #1E734722 : ev.pill-level == 3 ? #DC262622 : #2E5BA822;
+                                                                        c-pill := Text {
+                                                                            text: ev.pill;
+                                                                            color: ev.pill-level == 1 ? (Theme.key == "sepia" ? #166534 : #4ADE80)
+                                                                                 : ev.pill-level == 3 ? (Theme.key == "sepia" ? #991B1B : #F87171)
+                                                                                 : (Theme.key == "sepia" ? #1D4ED8 : #60A5FA);
+                                                                            font-size: 10px; font-weight: 700;
+                                                                            width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                                                                        }
+                                                                    }
+                                                                }
+                                                                TouchArea { mouse-cursor: pointer; clicked => { MonitorState.toggle-expand(ev.event-key, false, false); } }
+                                                            }
+                                                            if ev.expanded: Rectangle {
+                                                                background: Theme.s2; border-radius: 6px;
+                                                                VerticalLayout {
+                                                                    padding: 8px;
+                                                                    Text { text: ev.output; color: Theme.tx; font-size: 11px; wrap: word-wrap; }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                    // File change diff box
+                                                    if ev.kind == 2: Rectangle {
+                                                        border-radius: 9px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                                                        VerticalLayout {
+                                                            spacing: 0px;
+                                                            Rectangle {
+                                                                height: 32px;
+                                                                clip: true;
+                                                                HorizontalLayout {
+                                                                    padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                                                    Rectangle {
+                                                                        height: 20px; min-width: f-pill.preferred-width + 10px; border-radius: 5px;
+                                                                        background: ev.pill-level == 1 ? #1E734722 : ev.pill-level == 3 ? #DC262622 : #2E5BA822;
+                                                                        f-pill := Text {
+                                                                            text: ev.pill;
+                                                                            color: ev.pill-level == 1 ? (Theme.key == "sepia" ? #166534 : #4ADE80)
+                                                                                 : ev.pill-level == 3 ? (Theme.key == "sepia" ? #991B1B : #F87171)
+                                                                                 : (Theme.key == "sepia" ? #1D4ED8 : #60A5FA);
+                                                                            font-size: 10px; font-weight: 700;
+                                                                            width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                                                                        }
+                                                                    }
+                                                                    Text { text: ev.title; color: Theme.tx; font-size: 11.5px; font-weight: 600; min-width: 0px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                                                    if ev.diff-lines.length > 0: Text { text: ev.expanded ? "Diff ▴" : "Diff ▾"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                                                                }
+                                                                TouchArea { mouse-cursor: pointer; clicked => { MonitorState.toggle-expand(ev.event-key, false, false); } }
+                                                            }
+                                                            if ev.expanded && ev.diff-lines.length > 0: Rectangle {
+                                                                background: Theme.s2;
+                                                                VerticalLayout {
+                                                                    padding: 6px; spacing: 1px;
+                                                                    for dln in ev.diff-lines: Rectangle {
+                                                                        background: dln.kind == 1 ? #16A34A22 : dln.kind == 2 ? #DC262622 : dln.kind == 3 ? #2563EB18 : transparent;
+                                                                        HorizontalLayout {
+                                                                            padding-left: 6px; padding-right: 6px; padding-top: 1px; padding-bottom: 1px;
+                                                                            Text {
+                                                                                text: dln.text;
+                                                                                color: dln.kind == 1 ? (Theme.key == "sepia" ? #166534 : #4ADE80)
+                                                                                     : dln.kind == 2 ? (Theme.key == "sepia" ? #991B1B : #F87171)
+                                                                                     : dln.kind == 3 ? (Theme.key == "sepia" ? #1D4ED8 : #93C5FD)
+                                                                                     : Theme.tx2;
+                                                                                font-size: 11px; wrap: word-wrap;
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Final Reply + Touched File Chips
+                                    if turn.final-message != "" || turn.files.length > 0: Rectangle {
+                                        border-radius: 12px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                                        VerticalLayout {
+                                            padding: 12px; spacing: 8px;
+                                            if turn.final-message != "": Text {
+                                                text: turn.final-message; color: Theme.tx; font-size: 12.5px; wrap: word-wrap;
+                                            }
+                                            if turn.files.length > 0: HorizontalLayout {
+                                                spacing: 6px;
+                                                for fc in turn.files: Rectangle {
+                                                    height: 22px; min-width: fc-lbl.preferred-width + 14px; border-radius: 6px;
+                                                    background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                                                    fc-lbl := Text {
+                                                        text: fc.mark + " " + fc.path;
+                                                        color: fc.mark == "+" ? (Theme.key == "sepia" ? #166534 : #4ADE80)
+                                                             : fc.mark == "-" ? (Theme.key == "sepia" ? #991B1B : #F87171)
+                                                             : Theme.tx2;
+                                                        font-size: 10.5px;
+                                                        width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sticky Bottom Floating Human Intervention Composer
+                    if MonitorState.has-selected: Rectangle {
+                        vertical-stretch: 0;
+                        border-radius: 14px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                        VerticalLayout {
+                            padding: 10px; padding-left: 12px; padding-right: 12px; spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: "人工干预 · " + MonitorState.thread-worker-label;
+                                    color: Theme.tx; font-size: 11.5px; font-weight: 700; vertical-alignment: center;
+                                }
+                                FilterChip {
+                                    label: "追加指令"; active: MonitorState.intervene-mode == 0;
+                                    clicked => { MonitorState.intervene-mode = 0; }
+                                }
+                                FilterChip {
+                                    label: "纠正方向"; active: MonitorState.intervene-mode == 1;
+                                    clicked => { MonitorState.intervene-mode = 1; }
+                                }
+                                ActionButton {
+                                    text: "中止本轮";
+                                    clicked => { MonitorState.abort-session(); }
+                                }
+                                Text {
+                                    text: MonitorState.intervene-status;
+                                    color: Theme.acc-tx; font-size: 11px;
+                                    min-width: 0px; horizontal-stretch: 1; vertical-alignment: center;
+                                    horizontal-alignment: right; overflow: elide;
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                LineEdit {
+                                    placeholder-text: "输入追问或纠偏指令，Enter 发送…";
+                                    text <=> MonitorState.intervene-text;
+                                    min-width: 0px; horizontal-stretch: 1;
+                                    accepted => { MonitorState.send-intervention(MonitorState.intervene-mode, MonitorState.intervene-text); }
+                                }
+                                ActionButton {
+                                    text: "发送干预"; accent: true;
+                                    clicked => { MonitorState.send-intervention(MonitorState.intervene-mode, MonitorState.intervene-text); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

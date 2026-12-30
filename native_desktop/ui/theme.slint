@@ -1,0 +1,20 @@
+// Values are filled from src/theme.rs, which mirrors the 8 themes in webui/style.css.
+export struct ThemeChip { key: string, name: string, surface: color, accent: color }
+export global Theme {
+    in property <bool> dark: true;
+    in property <color> bg: #090a0f;
+    in property <color> s1: #111319;
+    in property <color> s2: #171a23;
+    in property <color> s3: #202431;
+    in property <color> hair: #ffffff12;
+    in property <color> tx: #e6e8ef;
+    in property <color> tx2: #9aa0ae;
+    in property <color> acc: #5e6ad2;
+    in property <color> acc-tx: #c3c8f2;
+    in property <color> acc-soft: #5e6ad224;
+    in property <color> ok: #10b981;
+    in property <string> key: "dark";
+    in property <string> font: "Microsoft YaHei UI";
+    in property <float> density: 1;
+    in property <[ThemeChip]> chips;
+}

@@ -1,0 +1,881 @@
+{
+ "news": [
+  {
+   "id": "news-20260918-01",
+   "title": "Anthropic 推出 Claude 3.7 Sonnet 混合推理模型与 Claude Code 生产级 CLI",
+   "summary": "Anthropic 正式发布业界首个集标准生成与扩展思维链于一体的混合推理模型 Claude 3.7 Sonnet。同时其研发的高效终端智能体工具 Claude Code 凭借极低延迟与深度上下文整合，成为全网开发者最受瞩目的 Agent 级命令行生产力工具。",
+   "category": "dev",
+   "category_name": "编程 Agent",
+   "source": "Anthropic Official",
+   "source_url": "https://www.anthropic.com/news",
+   "published_at": "2026-09-18 10:30",
+   "tags": [
+    "Claude 3.7",
+    "Claude Code",
+    "Agent",
+    "混合推理"
+   ],
+   "hot": true,
+   "views": "18.9k"
+  },
+  {
+   "id": "news-20260918-02",
+   "title": "DeepSeek 全面开放开源生态：R1 与 V4 系列模型高并发推理成本突破新低",
+   "summary": "DeepSeek 团队持续推进高性价比大模型普惠，V4 Flash 与 V3 系列模型以极低的 Token 成本和优秀的编码能力在开发者生态中迅速扩张。国内外各类反代、聚合路由网关已实现秒级平替与海量并发分发。",
+   "category": "models",
+   "category_name": "模型发布",
+   "source": "DeepSeek Hub",
+   "source_url": "https://deepseek.com",
+   "published_at": "2026-09-18 09:15",
+   "tags": [
+    "DeepSeek-V4",
+    "开源",
+    "低成本推理",
+    "API"
+   ],
+   "hot": true,
+   "views": "24.5k"
+  },
+  {
+   "id": "news-20260917-03",
+   "title": "OpenAI 启动下一代 Codex 生态重构：推出统一计算机控制协议与全平台桌面集成",
+   "summary": "OpenAI 宣布升级 Codex CLI 与桌面客户端生态架构，引入深度的原生沙盒与统一计算机使用（Unified Computer Use）能力。支持与第三方本地代理无缝兼容，大幅提升复杂代码库重构能力。",
+   "category": "dev",
+   "category_name": "编程 Agent",
+   "source": "OpenAI Engineering",
+   "source_url": "https://openai.com/blog",
+   "published_at": "2026-09-17 18:00",
+   "tags": [
+    "Codex",
+    "OpenAI",
+    "Computer Use",
+    "CLI"
+   ],
+   "hot": false,
+   "views": "15.2k"
+  },
+  {
+   "id": "news-20260917-04",
+   "title": "Google 发布 Gemini 2.0 系列旗舰模型：原生多模态实时流式交互全面落地",
+   "summary": "Gemini 2.0 Flash 与 Flash-Lite 展现出惊人的端到端实时流式能力。通过 Live API 突破音频与视觉协同瓶颈，并在长上下文召回率（2M Window）保持 99.8% 的极高精确度。",
+   "category": "models",
+   "category_name": "模型发布",
+   "source": "Google DeepMind",
+   "source_url": "https://deepmind.google/technologies/gemini/",
+   "published_at": "2026-09-17 14:20",
+   "tags": [
+    "Gemini 2.0",
+    "多模态",
+    "实时流式",
+    "Long Context"
+   ],
+   "hot": true,
+   "views": "19.8k"
+  },
+  {
+   "id": "news-20260916-05",
+   "title": "前沿研究：测试阶段计算缩放（Test-time Compute Scaling）与自博弈验证",
+   "summary": "学术界顶会近期关于长思维链推演的多篇综述揭示，在测试阶段给予模型动态推理预算可使模型在复杂数学定理证明与算法竞赛中跨越两个数量级的性能层级，重新定义了大模型 Scaling Law。",
+   "category": "research",
+   "category_name": "前沿论文",
+   "source": "arXiv AI Research",
+   "source_url": "https://arxiv.org/abs/cs.AI",
+   "published_at": "2026-09-16 21:40",
+   "tags": [
+    "Thinking Models",
+    "Test-time Compute",
+    "arXiv",
+    "RL"
+   ],
+   "hot": false,
+   "views": "11.3k"
+  },
+  {
+   "id": "news-20260916-06",
+   "title": "NVIDIA Blackwell 架构集群在主流云厂商全速部署，AI 算力成本预期下探 30%",
+   "summary": "全球主要云数据中心开始规模化上线 B200 / GB200 NVL72 算力实例，针对大参数 MoE 模型的 FP4 量化推理吞吐提升 3.8 倍，将显著降低下一代千亿级多模态模型的商用落地门槛。",
+   "category": "industry",
+   "category_name": "行业动态",
+   "source": "TechCrunch AI",
+   "source_url": "https://techcrunch.com/category/artificial-intelligence/",
+   "published_at": "2026-09-16 16:50",
+   "tags": [
+    "Blackwell",
+    "NVIDIA",
+    "算力基础设施",
+    "MoE"
+   ],
+   "hot": false,
+   "views": "13.6k"
+  },
+  {
+   "id": "news-20260915-07",
+   "title": "开源大模型 Qwen 2.5 / 3 系列全尺寸矩阵发布，开源代码与数学表现登顶",
+   "summary": "阿里千问团队持续发布 Qwen 系列全尺寸架构，从 0.5B 到 72B 及旗舰 Coder 32B，在本地部署、单卡运行及生产环境服务中获得极高评价，广泛适配 GGUF 与各类量化引擎。",
+   "category": "models",
+   "category_name": "模型发布",
+   "source": "Qwen Team",
+   "source_url": "https://qwenlm.github.io/",
+   "published_at": "2026-09-15 11:10",
+   "tags": [
+    "Qwen",
+    "GGUF",
+    "开源生态",
+    "Local LLM"
+   ],
+   "hot": false,
+   "views": "16.4k"
+  }
+ ],
+ "rankings": {
+  "overall": {
+   "name": "全球大模型综合竞技天梯榜",
+   "benchmark": "LMSYS Chatbot Arena / Win Rate ELO",
+   "description": "基于盲测真实用户对抗评测，反映大语言模型在通识、推理与指令遵从上的综合综合实力。",
+   "updated_at": "2026-09-18",
+   "items": [
+    {
+     "rank": 1,
+     "model": "Claude 3.7 Sonnet (Thinking)",
+     "org": "Anthropic",
+     "elo": 1368,
+     "win_rate": "69.4%",
+     "context": "200K / 1M",
+     "license": "Proprietary",
+     "badge": "天梯第一"
+    },
+    {
+     "rank": 2,
+     "model": "DeepSeek-R1 (671B MoE)",
+     "org": "DeepSeek",
+     "elo": 1352,
+     "win_rate": "67.8%",
+     "context": "128K",
+     "license": "MIT (Open)",
+     "badge": "开源推理王"
+    },
+    {
+     "rank": 3,
+     "model": "Gemini 2.0 Pro Experimental",
+     "org": "Google",
+     "elo": 1346,
+     "win_rate": "66.5%",
+     "context": "2M",
+     "license": "Proprietary",
+     "badge": "超长窗口"
+    },
+    {
+     "rank": 4,
+     "model": "GPT-4o (Omni-Latest)",
+     "org": "OpenAI",
+     "elo": 1338,
+     "win_rate": "65.1%",
+     "context": "128K",
+     "license": "Proprietary",
+     "badge": "全能均衡"
+    },
+    {
+     "rank": 5,
+     "model": "DeepSeek-V3 (671B MoE)",
+     "org": "DeepSeek",
+     "elo": 1324,
+     "win_rate": "63.2%",
+     "context": "128K",
+     "license": "MIT (Open)",
+     "badge": "性价比旗舰"
+    },
+    {
+     "rank": 6,
+     "model": "Claude 3.5 Sonnet",
+     "org": "Anthropic",
+     "elo": 1319,
+     "win_rate": "62.4%",
+     "context": "200K",
+     "license": "Proprietary",
+     "badge": "经典王者"
+    },
+    {
+     "rank": 7,
+     "model": "Qwen 2.5 Max Preview",
+     "org": "Alibaba",
+     "elo": 1310,
+     "win_rate": "60.8%",
+     "context": "128K",
+     "license": "Proprietary",
+     "badge": "中文顶尖"
+    },
+    {
+     "rank": 8,
+     "model": "Llama 3.3 70B Instruct",
+     "org": "Meta",
+     "elo": 1292,
+     "win_rate": "58.6%",
+     "context": "128K",
+     "license": "Llama 3.3 (Open)",
+     "badge": "自部署首选"
+    }
+   ]
+  },
+  "coding": {
+   "name": "代码编程与 Agent 天梯榜",
+   "benchmark": "SWE-bench Verified / HumanEval / Aider Leaderboard",
+   "description": "评估模型在真实 GitHub Issue 修复、端到端自动化软件重构与多文件工程中的代码解决能力。",
+   "updated_at": "2026-09-18",
+   "items": [
+    {
+     "rank": 1,
+     "model": "Claude 3.7 Sonnet (Hybrid)",
+     "org": "Anthropic",
+     "swe_bench": "70.3%",
+     "humaneval": "92.8%",
+     "context": "200K",
+     "cost": "$3.0 / $15.0",
+     "badge": "编程霸主"
+    },
+    {
+     "rank": 2,
+     "model": "DeepSeek-R1 (Full MoE)",
+     "org": "DeepSeek",
+     "swe_bench": "68.2%",
+     "humaneval": "91.5%",
+     "context": "128K",
+     "cost": "$0.55 / $2.19",
+     "badge": "极致性价比"
+    },
+    {
+     "rank": 3,
+     "model": "Claude 3.5 Sonnet v2",
+     "org": "Anthropic",
+     "swe_bench": "65.0%",
+     "humaneval": "90.2%",
+     "context": "200K",
+     "cost": "$3.0 / $15.0",
+     "badge": "工业基石"
+    },
+    {
+     "rank": 4,
+     "model": "DeepSeek-V3 / V4 Flash",
+     "org": "DeepSeek",
+     "swe_bench": "58.4%",
+     "humaneval": "88.6%",
+     "context": "128K",
+     "cost": "$0.14 / $0.28",
+     "badge": "极低延迟"
+    },
+    {
+     "rank": 5,
+     "model": "GPT-4o (0806 / Coding)",
+     "org": "OpenAI",
+     "swe_bench": "54.8%",
+     "humaneval": "87.4%",
+     "context": "128K",
+     "cost": "$2.5 / $10.0",
+     "badge": "标准生态"
+    },
+    {
+     "rank": 6,
+     "model": "Qwen 2.5 Coder 32B Instruct",
+     "org": "Alibaba",
+     "swe_bench": "51.6%",
+     "humaneval": "86.2%",
+     "context": "128K",
+     "cost": "单卡本地免费",
+     "badge": "最强开源代码"
+    },
+    {
+     "rank": 7,
+     "model": "Gemini 2.0 Flash",
+     "org": "Google",
+     "swe_bench": "48.9%",
+     "humaneval": "84.8%",
+     "context": "1M",
+     "cost": "$0.10 / $0.40",
+     "badge": "秒级补全"
+    }
+   ]
+  },
+  "opensource": {
+   "name": "全球顶尖开源大模型精选榜",
+   "benchmark": "Open LLM Leaderboard / MMLU-Pro / Math500 / GPQA",
+   "description": "专为可私有化部署、离线运行、支持商业化改编的模型设立的权威跑分榜。",
+   "updated_at": "2026-09-18",
+   "items": [
+    {
+     "rank": 1,
+     "model": "DeepSeek-R1 (671B MoE)",
+     "org": "DeepSeek",
+     "params": "671B (37B active)",
+     "license": "MIT",
+     "math": "97.3%",
+     "code": "91.5%",
+     "badge": "全球最强开源"
+    },
+    {
+     "rank": 2,
+     "model": "DeepSeek-V3 (671B MoE)",
+     "org": "DeepSeek",
+     "params": "671B (37B active)",
+     "license": "MIT",
+     "math": "90.2%",
+     "code": "88.6%",
+     "badge": "通用全能开源"
+    },
+    {
+     "rank": 3,
+     "model": "Llama 3.3 70B Instruct",
+     "org": "Meta",
+     "params": "70B Dense",
+     "license": "Llama 3.3",
+     "math": "84.5%",
+     "code": "82.4%",
+     "badge": "70B黄金尺寸"
+    },
+    {
+     "rank": 4,
+     "model": "Qwen 2.5 72B Instruct",
+     "org": "Alibaba",
+     "params": "72B Dense",
+     "license": "Apache 2.0",
+     "math": "86.1%",
+     "code": "85.0%",
+     "badge": "中文开源王者"
+    },
+    {
+     "rank": 5,
+     "model": "Qwen 2.5 Coder 32B",
+     "org": "Alibaba",
+     "params": "32B Dense",
+     "license": "Apache 2.0",
+     "math": "81.0%",
+     "code": "86.2%",
+     "badge": "轻量级代码王"
+    },
+    {
+     "rank": 6,
+     "model": "Mistral Large 2 (123B)",
+     "org": "Mistral AI",
+     "params": "123B Dense",
+     "license": "MNCL",
+     "math": "82.6%",
+     "code": "83.1%",
+     "badge": "欧洲之星"
+    }
+   ]
+  },
+  "efficiency": {
+   "name": "性价比与推理吞吐速度天梯榜",
+   "benchmark": "Tokens/Sec Throughput & Pricing / Million Tokens",
+   "description": "高并发业务、代码辅助补全、批量处理与轻量化 Agent 的最优架构推荐。",
+   "updated_at": "2026-09-18",
+   "items": [
+    {
+     "rank": 1,
+     "model": "DeepSeek-V4 Flash / V3",
+     "org": "DeepSeek",
+     "speed": "75 tok/s",
+     "input_cost": "$0.14",
+     "output_cost": "$0.28",
+     "cache_hit": "$0.014",
+     "badge": "极速白菜价"
+    },
+    {
+     "rank": 2,
+     "model": "Gemini 2.0 Flash",
+     "org": "Google",
+     "speed": "115 tok/s",
+     "input_cost": "$0.10",
+     "output_cost": "$0.40",
+     "cache_hit": "免费",
+     "badge": "超光速响应"
+    },
+    {
+     "rank": 3,
+     "model": "GPT-4o mini",
+     "org": "OpenAI",
+     "speed": "65 tok/s",
+     "input_cost": "$0.15",
+     "output_cost": "$0.60",
+     "cache_hit": "$0.075",
+     "badge": "生态标杆"
+    },
+    {
+     "rank": 4,
+     "model": "Claude 3.5 Haiku",
+     "org": "Anthropic",
+     "speed": "60 tok/s",
+     "input_cost": "$0.80",
+     "output_cost": "$4.00",
+     "cache_hit": "$0.08",
+     "badge": "高质量轻量"
+    },
+    {
+     "rank": 5,
+     "model": "Qwen 2.5 7B GGUF (本地 4060)",
+     "org": "Local llama.cpp",
+     "speed": "45 tok/s",
+     "input_cost": "$0.00",
+     "output_cost": "$0.00",
+     "cache_hit": "本地内存",
+     "badge": "零云端成本"
+    }
+   ]
+  },
+  "aa_index": {
+   "name": "AA 智能指数榜",
+   "benchmark": "Artificial Analysis 综合评测（datalearner 聚合）",
+   "description": "第三方评测机构对知识/推理/数学等多维基准的加权综合分，反映模型硬能力。",
+   "updated_at": "2026-09-19",
+   "items": [
+    {
+     "rank": 1,
+     "model": "Claude Fable 5.1",
+     "org": "Anthropic",
+     "score": 53,
+     "thinking": "-",
+     "badge": "综合能力第一"
+    },
+    {
+     "rank": 2,
+     "model": "Claude Fable 5.1",
+     "org": "Anthropic",
+     "score": 53,
+     "thinking": "-",
+     "badge": ""
+    },
+    {
+     "rank": 3,
+     "model": "GPT-6 Astra (max)",
+     "org": "OpenAI",
+     "score": 53,
+     "thinking": "深度思考",
+     "badge": ""
+    },
+    {
+     "rank": 4,
+     "model": "GPT-6 Astra (xhigh)",
+     "org": "OpenAI",
+     "score": 53,
+     "thinking": "深度思考",
+     "badge": ""
+    },
+    {
+     "rank": 5,
+     "model": "Claude Fable 5.1",
+     "org": "Anthropic",
+     "score": 51,
+     "thinking": "-",
+     "badge": ""
+    },
+    {
+     "rank": 6,
+     "model": "GPT-6 Astra (high)",
+     "org": "OpenAI",
+     "score": 51,
+     "thinking": "深度思考",
+     "badge": ""
+    },
+    {
+     "rank": 7,
+     "model": "Claude Opus 5 (max)",
+     "org": "Anthropic",
+     "score": 51,
+     "thinking": "深度思考",
+     "badge": ""
+    },
+    {
+     "rank": 8,
+     "model": "Claude Fable 5",
+     "org": "Anthropic",
+     "score": 50,
+     "thinking": "-",
+     "badge": ""
+    },
+    {
+     "rank": 9,
+     "model": "GPT-6 Astra (medium)",
+     "org": "OpenAI",
+     "score": 50,
+     "thinking": "深度思考",
+     "badge": ""
+    },
+    {
+     "rank": 10,
+     "model": "Claude Opus 5 (xhigh)",
+     "org": "Anthropic",
+     "score": 50,
+     "thinking": "深度思考",
+     "badge": ""
+    }
+   ]
+  },
+  "arena": {
+   "name": "LMArena 人类偏好榜",
+   "benchmark": "LMArena 盲测 Elo（datalearner 聚合）",
+   "description": "大社区盲测投票 Elo——v2.1 因 lmarena 官方封 API 放弃的口径，经 datalearner 聚合页恢复。",
+   "updated_at": "2026-09-19",
+   "items": [
+    {
+     "rank": 1,
+     "model": "Claude Fable 5",
+     "org": "Anthropic",
+     "elo": 1506,
+     "ci": "+/-5",
+     "votes": "30K",
+     "license": "Proprietary",
+     "badge": "人类偏好第一"
+    },
+    {
+     "rank": 2,
+     "model": "Claude Opus 4.6 (high)",
+     "org": "Anthropic",
+     "elo": 1505,
+     "ci": "+/-4",
+     "votes": "72K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 3,
+     "model": "Opus 4.7 (high)",
+     "org": "Anthropic",
+     "elo": 1502,
+     "ci": "+/-4",
+     "votes": "60K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 4,
+     "model": "Claude Fable 5.1 (max)",
+     "org": "Anthropic",
+     "elo": 1501,
+     "ci": "+/-8",
+     "votes": "5K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 5,
+     "model": "Muse Spark 1.2 (xhigh)",
+     "org": "Facebook AI 研究实验室",
+     "elo": 1499,
+     "ci": "+/-11",
+     "votes": "3K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 6,
+     "model": "Claude Opus 4.6",
+     "org": "Anthropic",
+     "elo": 1497,
+     "ci": "+/-3",
+     "votes": "76K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 7,
+     "model": "Opus 4.7",
+     "org": "Anthropic",
+     "elo": 1494,
+     "ci": "+/-4",
+     "votes": "61K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 8,
+     "model": "Muse Spark 1.1",
+     "org": "Facebook AI 研究实验室",
+     "elo": 1494,
+     "ci": "+/-5",
+     "votes": "27K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 9,
+     "model": "Claude Opus 5 (high)",
+     "org": "Anthropic",
+     "elo": 1493,
+     "ci": "+/-4",
+     "votes": "42K",
+     "license": "Proprietary",
+     "badge": ""
+    },
+    {
+     "rank": 10,
+     "model": "gemini-3.8-flash-high",
+     "org": "Google",
+     "elo": 1493,
+     "ci": "+/-9",
+     "votes": "5K",
+     "license": "Proprietary",
+     "badge": ""
+    }
+   ]
+  }
+ },
+ "categories": [
+  {
+   "id": "aa_index",
+   "name": "AA 智能指数榜（v5 全模型）",
+   "icon": "target"
+  },
+  {
+   "id": "capability",
+   "name": "能力榜单（v5 分项）",
+   "icon": "chart-bar"
+  },
+  {
+   "id": "aa_coding_agent",
+   "name": "AA 编程 Agent 榜",
+   "icon": "terminal"
+  },
+  {
+   "id": "aa_cyber",
+   "name": "AA 网络安全榜",
+   "icon": "shield"
+  },
+  {
+   "id": "arena",
+   "name": "LMArena 偏好榜",
+   "icon": "users"
+  },
+  {
+   "id": "livebench",
+   "name": "LiveBench 基准榜",
+   "icon": "chart-line"
+  },
+  {
+   "id": "livecodebench",
+   "name": "LiveCodeBench 代码榜",
+   "icon": "code"
+  },
+  {
+   "id": "vals",
+   "name": "Vals 垂直与聚合榜",
+   "icon": "briefcase"
+  },
+  {
+   "id": "seal",
+   "name": "Scale SEAL 权威榜",
+   "icon": "shield-check"
+  },
+  {
+   "id": "video",
+   "name": "视频生成榜",
+   "icon": "video"
+  },
+  {
+   "id": "audio",
+   "name": "音频模型榜",
+   "icon": "mic"
+  },
+  {
+   "id": "image",
+   "name": "生图模型榜",
+   "icon": "image"
+  },
+  {
+   "id": "multimodal",
+   "name": "多模态榜",
+   "icon": "layers"
+  },
+  {
+   "id": "overall",
+   "name": "开源热度榜",
+   "icon": "trophy"
+  },
+  {
+   "id": "coding",
+   "name": "代码模型榜",
+   "icon": "code"
+  },
+  {
+   "id": "opensource",
+   "name": "开源生态榜",
+   "icon": "github"
+  },
+  {
+   "id": "efficiency",
+   "name": "性价比与速度榜",
+   "icon": "zap"
+  }
+ ],
+ "dimensions": [
+  {
+   "key": "frontiercode",
+   "label": "仓库工程代码",
+   "english": "FrontierCode 2.0",
+   "unit": "%"
+  },
+  {
+   "key": "terminal",
+   "label": "终端编码智能体",
+   "english": "Terminal-Bench 4.0",
+   "unit": "%"
+  },
+  {
+   "key": "briefcase",
+   "label": "职场交付 (Briefcase)",
+   "english": "AA-Briefcase",
+   "unit": "Elo"
+  },
+  {
+   "key": "automation",
+   "label": "流程自动化",
+   "english": "AutomationBench-AA",
+   "unit": "%"
+  },
+  {
+   "key": "gdppdf",
+   "label": "PDF 文档实操",
+   "english": "GDP.pdf",
+   "unit": "%"
+  },
+  {
+   "key": "termsci",
+   "label": "科研终端智能体",
+   "english": "Terminal-Bench-Science",
+   "unit": "%"
+  },
+  {
+   "key": "critpt",
+   "label": "前沿科学 (CritPt v2)",
+   "english": "CritPt v2 (Hard)",
+   "unit": "%"
+  },
+  {
+   "key": "hle",
+   "label": "人类终极考试 (Diamond)",
+   "english": "HLE-Diamond",
+   "unit": "%"
+  },
+  {
+   "key": "omni",
+   "label": "知识准确率",
+   "english": "AA-Omniscience v1.1",
+   "unit": "%"
+  },
+  {
+   "key": "gdpval",
+   "label": "经典交付 (GDPval)",
+   "english": "GDPval-AA",
+   "unit": "Elo"
+  },
+  {
+   "key": "scicode",
+   "label": "科研编程",
+   "english": "SciCode",
+   "unit": "%"
+  },
+  {
+   "key": "lcr",
+   "label": "长上下文推理",
+   "english": "AA-LCR",
+   "unit": "%"
+  },
+  {
+   "key": "gpqa",
+   "label": "科学推理 (GPQA)",
+   "english": "GPQA Diamond",
+   "unit": "%"
+  }
+ ],
+ "vals": [
+  {
+   "id": "vals__index",
+   "name": "Vals Index · 经济价值聚合"
+  },
+  {
+   "id": "vals__swebench",
+   "name": "SWE-bench Verified"
+  },
+  {
+   "id": "vals__vibe_code",
+   "name": "Vibe Code v1.1.1"
+  },
+  {
+   "id": "vals__srebench",
+   "name": "SRE-Bench"
+  }
+ ],
+ "seal": [
+  {
+   "id": "seal__swe_bench_pro",
+   "name": "SWE-bench Pro"
+  },
+  {
+   "id": "seal__swe_atlas",
+   "name": "SWE Atlas 1.1"
+  },
+  {
+   "id": "seal__hle_diamond",
+   "name": "HLE-Diamond"
+  },
+  {
+   "id": "seal__mcp_atlas",
+   "name": "MCP Atlas"
+  }
+ ],
+ "media": {
+  "video": [
+   {
+    "id": "video__text_to_video__audio",
+    "name": "文生视频 · 有音频"
+   },
+   {
+    "id": "video__text_to_video__no_audio",
+    "name": "文生视频 · 无音频"
+   },
+   {
+    "id": "video__image_to_video__audio",
+    "name": "图生视频 · 有音频"
+   },
+   {
+    "id": "video__image_to_video__no_audio",
+    "name": "图生视频 · 无音频"
+   }
+  ],
+  "image": [
+   {
+    "id": "image__text_to_image",
+    "name": "文生图"
+   },
+   {
+    "id": "image__editing",
+    "name": "图片编辑"
+   }
+  ],
+  "audio": [
+   {
+    "id": "audio__asr",
+    "name": "语音识别"
+   },
+   {
+    "id": "audio__tts",
+    "name": "语音合成"
+   },
+   {
+    "id": "audio__music_instrumental",
+    "name": "纯音乐生成"
+   },
+   {
+    "id": "audio__music_vocals",
+    "name": "人声音乐生成"
+   }
+  ],
+  "multimodal": [
+   {
+    "id": "multimodal__vision",
+    "name": "视觉"
+   },
+   {
+    "id": "multimodal__document",
+    "name": "文档"
+   }
+  ]
+ }
+}

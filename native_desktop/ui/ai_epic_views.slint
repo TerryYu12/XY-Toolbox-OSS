@@ -1,0 +1,1508 @@
+import { ScrollView, LineEdit, ComboBox, CheckBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct BriefingSection { category: string, heading: string, body: string }
+export struct NewsTimelineRow {
+    key: string, title: string, time-short: string, source-meta: string,
+    summary: string, hot: bool, selected: bool, has-url: bool, raw-sub: string, raw-detail: string
+}
+export struct RankBoardNav { idx: int, group: string, show-group: bool, title: string, active: bool }
+export struct RankPodiumCard { key: string, title: string, sub: string, badge: string, detail: string, rank: int }
+export struct CompareSlotInfo { name: string, sub: string, active: bool, picker-index: int }
+export struct CompareRowView { label: string, unit: string, left: string, middle: string, right: string, fourth: string, fifth: string, best: int }
+export struct CompareDimRow {
+    dim-name: string, dim-desc: string,
+    val-a: string, bench-a: string, rank-a: string, best-a: bool,
+    val-b: string, bench-b: string, rank-b: string, best-b: bool,
+    val-c: string, bench-c: string, rank-c: string, best-c: bool,
+    val-d: string, bench-d: string, rank-d: string, best-d: bool,
+    val-e: string, bench-e: string, rank-e: string, best-e: bool,
+}
+export struct RadarAxis { x: float, y: float, label: string, grade: string, value: string, align-mode: int, grade-level: int }
+export struct RadarLegendItem { slot: int, name: string, color-idx: int, active: bool, summary: string }
+export struct RadarDimBadge { label: string, grade: string, value: string, grade-level: int }
+export struct EpicGameCard { key: string, title: string, badge: string, subtitle: string, status: string, claimed: bool, claimable: bool, has-url: bool, detail: string, days: string, hours: string, mins: string, has-countdown: bool }
+export struct EpicUpcomingItem { key: string, title: string, period: string, sub: string, detail: string, empty: bool }
+export struct EpicHistoryItem { key: string, title: string, meta: string, detail: string }
+export struct SimpleEntryRef { key: string, title: string, sub: string, badge: string, rank: int, detail: string }
+
+export global AiEpicState {
+    // 每日要闻 (Page 2)
+    in property <string> briefing-overline: "AI DAILY · 每日要闻";
+    in property <string> briefing-date;
+    in property <string> briefing-lead;
+    in property <[BriefingSection]> briefing-top-sections;
+    in property <[BriefingSection]> briefing-more-sections;
+
+    // 实时快讯 (Page 3)
+    in property <[NewsTimelineRow]> news-items;
+    callback select-news-item(string);
+
+    // 模型天梯 (Page 4)
+    in property <[RankBoardNav]> rank-boards;
+    in property <[RankPodiumCard]> rank-podium;
+    in property <string> rank-active-board: "AA 综合";
+    callback select-rank-board(int);
+    callback select-rank-item(string, string, string, string);
+
+    // 模型对比 & 雷达图 (Page 5, 支持 5 槽位 A..E + 实时搜索选型)
+    in property <[string]> compare-picker-names: ["— 选择模型 —"];
+    in-out property <int> compare-active-picker-slot: 0;
+    in-out property <bool> compare-picker-open: false;
+    in property <int> compare-catalog-total: 0;
+    in property <CompareSlotInfo> compare-slot-a;
+    in property <CompareSlotInfo> compare-slot-b;
+    in property <CompareSlotInfo> compare-slot-c;
+    in property <CompareSlotInfo> compare-slot-d;
+    in property <CompareSlotInfo> compare-slot-e;
+    in property <bool> radar-visible: false;
+    in property <string> radar-title: "能力维度雷达图";
+    in property <string> radar-subtitle;
+    in property <string> radar-focus-name;
+    in property <int> radar-focus-slot: 0;
+    in property <string> radar-grid-rings;
+    in property <string> radar-grid-axes;
+    in property <string> radar-poly-0;
+    in property <string> radar-poly-1;
+    in property <string> radar-poly-2;
+    in property <string> radar-poly-3;
+    in property <string> radar-poly-4;
+    in property <string> radar-focus-dots;
+    in property <[RadarAxis]> radar-axes;
+    in property <[RadarLegendItem]> radar-legend;
+    in property <[RadarDimBadge]> radar-focus-badges;
+    in property <string> radar-warning;
+    in property <[CompareDimRow]> compare-dim-rows;
+    in-out property <string> compare-filter;
+    in property <[SimpleEntryRef]> compare-filtered-catalog;
+    callback pick-compare-slot(int, int);
+    callback clear-compare-slot(int);
+    callback set-radar-focus(int);
+    callback select-compare-catalog(string, string, string, string, int);
+    callback quick-add-compare(string, string, string, string);
+    callback filter-compare-catalog(string);
+    callback ensure-default-compare-pins();
+
+    // Epic 喜加一 (Page 6)
+    in property <bool> epic-has-hero: false;
+    in property <EpicGameCard> epic-hero;
+    in property <bool> epic-has-second: false;
+    in property <EpicGameCard> epic-second;
+    in property <[EpicUpcomingItem]> epic-upcoming;
+    in property <[EpicHistoryItem]> epic-history;
+    in property <int> epic-history-count: 0;
+    callback select-epic-game(string);
+}
+
+component ActionPill inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> accent: false;
+    in property <bool> outlined: false;
+    in property <bool> compact: false;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    min-width: lbl.preferred-width + (root.compact ? 18px : 24px);
+    preferred-width: self.min-width;
+    height: root.compact ? 28px : 34px;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: root.compact ? 14px : 10px;
+    border-width: 1px;
+    border-color: root.accent ? Theme.acc : Theme.hair;
+    background: root.accent ? Theme.acc : (root.enabled && tap.has-hover ? Theme.s3 : (root.outlined ? transparent : Theme.s1));
+    opacity: root.enabled ? 1 : 0.48;
+    lbl := Text {
+        text: root.text;
+        color: root.accent ? (Theme.key == "warp" ? Theme.bg : #ffffff) : Theme.tx;
+        font-size: root.compact ? 12px : 12.5px;
+        font-weight: root.accent ? 600 : 500;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+component CountdownTile inherits Rectangle {
+    in property <string> val;
+    in property <string> lbl;
+    width: 44px; height: 50px; border-radius: 9px;
+    background: #3A3129; border-width: 1px; border-color: #524438;
+    clip: true;
+    Rectangle { x: 0px; y: 24px; width: parent.width; height: 1px; background: #1B1611; opacity: 0.7; }
+    VerticalLayout {
+        alignment: center; spacing: 1px;
+        Text { text: root.val; color: #F5EEE3; font-size: 17px; font-weight: 800; horizontal-alignment: center; }
+        Text { text: root.lbl; color: #D9C9B3; font-size: 10px; horizontal-alignment: center; }
+    }
+}
+
+// ======================== Page 2: 每日要闻 ========================
+
+export component BriefingsView inherits Rectangle {
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-subtitle;
+    in property <string> panel-status;
+    in property <bool> busy: false;
+    in property <bool> older: false;
+    in property <bool> newer: false;
+    in property <[SimpleEntryRef]> issues;
+    callback step-issue(int);
+    callback select-issue(string, string, string, string);
+    callback refresh();
+
+    ScrollView {
+        width: parent.width; height: parent.height;
+        VerticalLayout {
+            alignment: start;
+            padding: 4px; padding-right: 12px;
+            spacing: 18px;
+
+            // Editorial Masthead
+            VerticalLayout {
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 16px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; spacing: 3px;
+                        Text { text: AiEpicState.briefing-overline; color: Theme.tx2; font-size: 11px; font-weight: 600; letter-spacing: 1.8px; }
+                        Text { text: "每日要闻"; color: Theme.tx; font-size: 32px; font-weight: 800; }
+                    }
+                    VerticalLayout {
+                        alignment: end; spacing: 6px;
+                        Text { text: AiEpicState.briefing-date + (root.panel-status != "" ? " · " + root.panel-status : ""); color: Theme.tx2; font-size: 12px; horizontal-alignment: right; }
+                        HorizontalLayout {
+                            spacing: 7px; alignment: end;
+                            ActionPill { text: "‹ 上一期"; compact: true; outlined: true; enabled: root.older && !root.busy; clicked => { root.step-issue(1); } }
+                            ActionPill { text: "下一期 ›"; compact: true; outlined: true; enabled: root.newer && !root.busy; clicked => { root.step-issue(-1); } }
+                            ActionPill { text: root.busy ? "同步中" : "刷新"; compact: true; accent: true; enabled: !root.busy; clicked => { root.refresh(); } }
+                        }
+                    }
+                }
+                Rectangle { height: 2px; background: Theme.tx; opacity: 0.78; }
+                Rectangle { height: 1px; background: Theme.hair; }
+            }
+
+            if root.panel-key == "": Rectangle {
+                height: 180px; border-radius: 12px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                Text { text: "暂无可读要闻，可点击右上角「刷新」同步缓存。"; color: Theme.tx2; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            if root.panel-key != "": VerticalLayout {
+                spacing: 18px;
+                // 2:1 Editorial Feature + Right Numbered Outline
+                HorizontalLayout {
+                    spacing: 22px;
+                    VerticalLayout {
+                        horizontal-stretch: 2; min-width: 0px; spacing: 11px; alignment: start;
+                        // Geometric editorial masthead banner (per 03_c3564b80)
+                        Rectangle {
+                            height: 136px; border-radius: 6px; background: #2B2118; clip: true;
+                            Rectangle {
+                                x: parent.width - 170px; y: -56px; width: 210px; height: 210px;
+                                border-radius: 105px; border-width: 28px; border-color: #B5581A; background: transparent;
+                            }
+                            Rectangle {
+                                x: 48px; y: parent.height - 86px; width: 112px; height: 112px;
+                                border-radius: 56px; background: #E8955A; opacity: 0.9;
+                            }
+                            Rectangle {
+                                x: 0px; y: 68px; width: parent.width; height: 1.5px;
+                                background: #F5EEE3; opacity: 0.22;
+                            }
+                            Text {
+                                x: 18px; y: 16px;
+                                text: "ISSUE · " + root.panel-subtitle;
+                                color: #F5EEE3; font-size: 11px; font-weight: 600; opacity: 0.8;
+                            }
+                        }
+                        Text { text: "头条 · AI 日报精选"; color: Theme.acc-tx; font-size: 11.5px; font-weight: 700; letter-spacing: 0.8px; }
+                        Text { text: root.panel-title; color: Theme.tx; font-size: 24px; font-weight: 800; wrap: word-wrap; }
+                        if AiEpicState.briefing-lead != "": Rectangle {
+                            border-radius: 10px; background: Theme.s2; border-width: 1px; border-color: Theme.hair; clip: true;
+                            Rectangle { x: 0px; y: 8px; width: 3.5px; height: parent.height - 16px; border-radius: 2px; background: Theme.acc; }
+                            HorizontalLayout {
+                                padding: 11px; padding-left: 16px;
+                                Text {
+                                    text: AiEpicState.briefing-lead;
+                                    color: Theme.tx; font-size: 13.5px; wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                    // Right Index (往期 / 期刊切换)
+                    Rectangle {
+                        width: 252px; horizontal-stretch: 0;
+                        Rectangle { x: 0px; y: 0px; width: 1px; height: parent.height; background: Theme.hair; }
+                        VerticalLayout {
+                            padding-left: 18px; spacing: 0px; alignment: start;
+                            Text { text: "往期要闻目录"; color: Theme.tx2; font-size: 12px; font-weight: 600; letter-spacing: 1px; }
+                            Rectangle { height: 6px; }
+                            // Its own scroll area: thirty issues would push the stories far below the fold.
+                            ScrollView {
+                                height: min(300px, root.issues.length * 72px);
+                                VerticalLayout {
+                                    alignment: start; padding-right: 10px;
+                                    for item[idx] in root.issues: VerticalLayout {
+                                        Rectangle {
+                                            border-radius: 6px;
+                                            background: item.key == root.panel-key ? Theme.acc-soft : (itap.has-hover ? Theme.s2 : transparent);
+                                            HorizontalLayout {
+                                                padding: 8px; spacing: 10px;
+                                                Text {
+                                                    text: "" + (idx + 1);
+                                                    width: 24px; color: Theme.acc; font-size: 20px; font-weight: 800;
+                                                    vertical-alignment: top;
+                                                }
+                                                VerticalLayout {
+                                                    horizontal-stretch: 1; spacing: 2px;
+                                                    Text { text: item.title; color: Theme.tx; font-size: 13px; font-weight: item.key == root.panel-key ? 700 : 500; wrap: word-wrap; }
+                                                    if item.sub != "": Text { text: item.sub; color: Theme.tx2; font-size: 11px; }
+                                                }
+                                            }
+                                            itap := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { root.select-issue(item.key, item.title, item.sub, item.detail); }
+                                            }
+                                        }
+                                        Rectangle { height: 1px; background: Theme.hair; opacity: 0.65; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Bottom 3-Column Digest Strip
+                if AiEpicState.briefing-top-sections.length > 0: VerticalLayout {
+                    spacing: 12px;
+                    Rectangle { height: 1.5px; background: Theme.tx; opacity: 0.6; }
+                    HorizontalLayout {
+                        spacing: 20px;
+                        for sec in AiEpicState.briefing-top-sections: VerticalLayout {
+                            horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; spacing: 6px; alignment: start;
+                            if sec.category != "": Text { text: sec.category; color: Theme.acc-tx; font-size: 11.5px; font-weight: 700; }
+                            Text { text: sec.heading; color: Theme.tx; font-size: 16px; font-weight: 700; wrap: word-wrap; }
+                            if sec.body != "": Text { text: sec.body; color: Theme.tx2; font-size: 12.5px; wrap: word-wrap; }
+                        }
+                    }
+                }
+
+                // Additional sections below if briefing has >3 sections
+                if AiEpicState.briefing-more-sections.length > 0: VerticalLayout {
+                    spacing: 10px;
+                    Rectangle { height: 1px; background: Theme.hair; }
+                    for sec in AiEpicState.briefing-more-sections: Rectangle {
+                        border-radius: 10px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                        VerticalLayout {
+                            padding: 12px; spacing: 5px;
+                            Text { text: sec.heading; color: Theme.tx; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                            if sec.body != "": Text { text: sec.body; color: Theme.tx2; font-size: 13px; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================== Page 3: 实时快讯 ========================
+
+export component NewsFeedView inherits Rectangle {
+    in-out property <string> query;
+    in-out property <int> choice: 0;
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-detail;
+    in property <string> panel-status;
+    in property <string> feed-status;
+    in property <string> item-link;
+    in property <bool> has-picture: false;
+    in property <image> news-image;
+    in property <bool> feed-pending: false;
+    in property <bool> busy: false;
+    callback filter-changed();
+    callback fetch-latest();
+    callback open-link();
+    callback refresh();
+
+    HorizontalLayout {
+        spacing: 20px;
+        // Left Timeline Stream
+        VerticalLayout {
+            horizontal-stretch: 1; min-width: 0px; spacing: 12px;
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "实时快讯"; color: Theme.tx; font-size: 22px; font-weight: 800; vertical-alignment: center; }
+                Rectangle {
+                    height: 24px; min-width: st-lbl.preferred-width + 24px; border-radius: 12px;
+                    background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 10px; spacing: 6px;
+                        VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.feed-pending ? Theme.acc : Theme.ok; } }
+                        st-lbl := Text {
+                            text: root.feed-status != "" ? root.feed-status : (root.panel-status != "" ? root.panel-status : "已同步缓存");
+                            color: Theme.tx2; font-size: 11px; vertical-alignment: center; overflow: elide;
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ActionPill { text: root.feed-pending ? "更新中" : "抓取最新"; compact: true; outlined: true; enabled: !root.busy && !root.feed-pending; clicked => { root.fetch-latest(); } }
+                ActionPill { text: root.busy ? "同步中" : "刷新"; compact: true; accent: true; enabled: !root.busy; clicked => { root.refresh(); } }
+            }
+
+            if AiEpicState.news-items.length == 0: Rectangle {
+                vertical-stretch: 1; border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                Text { text: "暂无匹配的快讯条目，可尝试切换话题或点击「抓取最新」。"; color: Theme.tx2; font-size: 13px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            if AiEpicState.news-items.length > 0: ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start; spacing: 10px; padding-right: 8px;
+                    for item in AiEpicState.news-items: HorizontalLayout {
+                        spacing: 10px;
+                        Text {
+                            text: item.time-short;
+                            width: 48px; color: item.hot || item.selected ? Theme.tx : Theme.tx2;
+                            font-size: 12px; font-weight: item.hot || item.selected ? 700 : 400;
+                            horizontal-alignment: right; vertical-alignment: top;
+                        }
+                        VerticalLayout {
+                            width: 16px; spacing: 0px;
+                            Rectangle { height: 6px; width: 2px; x: 7px; background: Theme.hair; }
+                            Rectangle {
+                                x: item.hot ? 3px : 4px;
+                                width: item.hot ? 10px : 8px; height: self.width; border-radius: self.width / 2;
+                                background: item.hot ? #B3261E : item.selected ? Theme.acc : Theme.tx2;
+                            }
+                            Rectangle { vertical-stretch: 1; x: 7px; width: 2px; background: Theme.hair; }
+                        }
+                        Rectangle {
+                            horizontal-stretch: 1; min-width: 0px;
+                            border-radius: 13px;
+                            border-width: item.selected ? 1.5px : 1px;
+                            border-color: item.selected ? Theme.acc : Theme.hair;
+                            background: item.selected ? Theme.acc-soft : (ntap.has-hover ? Theme.s2 : Theme.s1);
+                            VerticalLayout {
+                                padding: 12px; spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    if item.hot: Rectangle {
+                                        height: 18px; width: 34px; border-radius: 4px; background: #B3261E;
+                                        Text { text: "重要"; color: #ffffff; font-size: 10.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; }
+                                    }
+                                    Text { text: item.source-meta; color: Theme.tx2; font-size: 11.5px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                    if item.selected && item.has-url && root.item-link != "": ActionPill {
+                                        text: "打开原文"; compact: true; accent: true;
+                                        clicked => { root.open-link(); }
+                                    }
+                                }
+                                Text { text: item.title; color: Theme.tx; font-size: 14.5px; font-weight: 700; wrap: word-wrap; }
+                                if !item.selected && item.summary != "": Text {
+                                    text: item.summary; color: Theme.tx2; font-size: 12.5px; wrap: word-wrap;
+                                }
+                                if item.selected && root.panel-detail != "": VerticalLayout {
+                                    spacing: 8px;
+                                    Rectangle { height: 1px; background: Theme.hair; }
+                                    Text { text: root.panel-detail; color: Theme.tx; font-size: 13px; wrap: word-wrap; }
+                                    if root.has-picture: Image {
+                                        source: root.news-image; image-fit: contain; height: 170px;
+                                    }
+                                }
+                            }
+                            ntap := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { AiEpicState.select-news-item(item.key); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right Filter Panel
+        Rectangle {
+            width: 248px; horizontal-stretch: 0;
+            border-radius: 16px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+            VerticalLayout {
+                alignment: start; padding: 16px; spacing: 14px;
+                Text { text: "筛选与话题"; color: Theme.tx; font-size: 14px; font-weight: 700; }
+                VerticalLayout {
+                    spacing: 6px;
+                    LineEdit {
+                        placeholder-text: "关键词，如 Claude";
+                        text <=> root.query;
+                        accepted => { root.refresh(); }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ActionPill { text: "查询"; compact: true; accent: true; enabled: !root.busy; clicked => { root.refresh(); } }
+                        if root.query != "": ActionPill { text: "清空"; compact: true; outlined: true; enabled: !root.busy; clicked => { root.query = ""; root.refresh(); } }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.hair; }
+                VerticalLayout {
+                    spacing: 8px;
+                    Text { text: "话题分类"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; }
+                    for cat[idx] in ["全部", "模型发布", "编程工具", "前沿论文", "行业动态"]: Rectangle {
+                        height: 30px; border-radius: 15px;
+                        border-width: 1px; border-color: root.choice == idx ? Theme.acc : Theme.hair;
+                        background: root.choice == idx ? Theme.tx : (ctap.has-hover ? Theme.s3 : Theme.s1);
+                        Text {
+                            text: cat;
+                            color: root.choice == idx ? Theme.s1 : Theme.tx;
+                            font-size: 12px; font-weight: root.choice == idx ? 700 : 400;
+                            x: 12px; height: parent.height; vertical-alignment: center;
+                        }
+                        ctap := TouchArea {
+                            enabled: !root.busy; mouse-cursor: pointer;
+                            clicked => { root.choice = idx; root.filter-changed(); }
+                        }
+                    }
+                }
+                if root.item-link != "": VerticalLayout {
+                    spacing: 6px;
+                    Rectangle { height: 1px; background: Theme.hair; }
+                    Text { text: "当前已选"; color: Theme.tx2; font-size: 11px; }
+                    Text { text: root.panel-title; color: Theme.tx; font-size: 12px; font-weight: 600; wrap: word-wrap; }
+                    ActionPill { text: "在浏览器打开原文"; compact: true; outlined: true; clicked => { root.open-link(); } }
+                }
+            }
+        }
+    }
+}
+
+// ======================== Page 4: 模型天梯 ========================
+
+export component RankingsView inherits Rectangle {
+    in-out property <int> choice: 0;
+    in-out property <string> query;
+    in-out property <bool> rank-only-open: false;
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-detail;
+    in property <string> panel-status;
+    in property <bool> feed-pending: false;
+    in property <bool> busy: false;
+    in property <[SimpleEntryRef]> rows;
+    callback rank-filter();
+    callback fetch-rankings();
+    callback select-item(string, string, string, string);
+    callback refresh();
+
+    HorizontalLayout {
+        spacing: 20px;
+        // Left Board Navigation
+        Rectangle {
+            width: 196px; horizontal-stretch: 0;
+            VerticalLayout {
+                spacing: 8px;
+                Text { text: "模型天梯"; color: Theme.tx; font-size: 22px; font-weight: 800; }
+                ScrollView {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        alignment: start; spacing: 2px; padding-right: 4px;
+                        for b in AiEpicState.rank-boards: VerticalLayout {
+                            spacing: 2px;
+                            if b.show-group: Text {
+                                text: b.group;
+                                color: Theme.tx2; font-size: 10.5px; font-weight: 600;
+                                height: 22px; vertical-alignment: bottom;
+                            }
+                            Rectangle {
+                                height: 30px; border-radius: 8px;
+                                background: b.active ? Theme.tx : (btap.has-hover ? Theme.s2 : transparent);
+                                Text {
+                                    text: b.title;
+                                    x: 10px; width: parent.width - 16px; height: parent.height;
+                                    color: b.active ? Theme.s1 : Theme.tx;
+                                    font-size: 12.5px; font-weight: b.active ? 700 : 400;
+                                    vertical-alignment: center; overflow: elide;
+                                }
+                                btap := TouchArea {
+                                    enabled: !root.busy; mouse-cursor: pointer;
+                                    clicked => { AiEpicState.select-rank-board(b.idx); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Right Podium + Table
+        VerticalLayout {
+            horizontal-stretch: 1; min-width: 0px; spacing: 12px;
+            HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 10px;
+                VerticalLayout {
+                    horizontal-stretch: 1; spacing: 2px;
+                    Text { text: AiEpicState.rank-active-board; color: Theme.tx; font-size: 17px; font-weight: 800; overflow: elide; }
+                    if root.panel-status != "": Text { text: root.panel-status; color: Theme.tx2; font-size: 11.5px; overflow: elide; }
+                }
+                LineEdit {
+                    width: 170px;
+                    placeholder-text: "筛选模型或机构";
+                    text <=> root.query;
+                    edited => { root.rank-filter(); }
+                }
+                if root.choice == 0: CheckBox {
+                    text: "仅开放权重";
+                    checked <=> root.rank-only-open;
+                    toggled => { root.rank-filter(); }
+                }
+                ActionPill { text: root.feed-pending ? "更新中" : "刷新数据"; compact: true; outlined: true; enabled: !root.busy && !root.feed-pending; clicked => { root.fetch-rankings(); } }
+                ActionPill { text: root.busy ? "同步中" : "刷新"; compact: true; accent: true; enabled: !root.busy; clicked => { root.refresh(); } }
+            }
+
+            // Olympic 3-Step Podium (#2 | #1 | #3)
+            if AiEpicState.rank-podium.length > 0: HorizontalLayout {
+                vertical-stretch: 0;
+                spacing: 14px;
+                for p in AiEpicState.rank-podium: VerticalLayout {
+                    horizontal-stretch: 1; min-width: 0px; vertical-stretch: 0; alignment: end;
+                    Rectangle {
+                        property <color> medal: p.rank == 1 ? #D4941A : p.rank == 2 ? #8B95A5 : #C06C3A;
+                        property <color> medal-soft: p.rank == 1
+                            ? (Theme.key == "sepia" ? #F8EED6 : #332814)
+                            : p.rank == 2
+                            ? (Theme.key == "sepia" ? #EDF0F4 : #232830)
+                            : (Theme.key == "sepia" ? #F5E6DC : #2F2119);
+                        property <color> medal-ink: p.rank == 1
+                            ? (Theme.key == "sepia" ? #9A6406 : #F7C95C)
+                            : p.rank == 2
+                            ? (Theme.key == "sepia" ? #525E70 : #C7D0DC)
+                            : (Theme.key == "sepia" ? #964B20 : #E79C6C);
+                        border-radius: 14px;
+                        border-width: root.panel-key == p.key ? 2px : 1px;
+                        border-color: root.panel-key == p.key ? self.medal : Theme.hair;
+                        background: ptap.has-hover ? Theme.s2 : Theme.s1;
+                        clip: true;
+                        VerticalLayout {
+                            spacing: 0px;
+                            Rectangle { height: 4px; background: medal; }
+                            VerticalLayout {
+                                padding-left: 14px; padding-right: 14px; padding-top: 12px; padding-bottom: 12px;
+                                spacing: 6px;
+                                HorizontalLayout {
+                                    spacing: 8px;
+                                    Rectangle {
+                                        width: p.rank == 1 ? 26px : 22px; height: self.width; border-radius: self.width / 2;
+                                        background: medal;
+                                        Text {
+                                            text: "" + p.rank;
+                                            color: #ffffff; font-size: p.rank == 1 ? 13px : 11.5px; font-weight: 800;
+                                            width: parent.width; height: parent.height;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                    Text {
+                                        text: (p.rank == 1 ? "榜首" : p.rank == 2 ? "亚军" : "季军") + (root.width < 880px ? "" : p.rank == 1 ? " · GOLD" : p.rank == 2 ? " · SILVER" : " · BRONZE");
+                                        color: medal-ink; font-size: 10.5px; font-weight: 700;
+                                        vertical-alignment: center; horizontal-stretch: 1; overflow: elide;
+                                    }
+                                    if p.badge != "": Rectangle {
+                                        height: 22px; min-width: pscore.preferred-width + 14px; border-radius: 11px;
+                                        background: medal-soft; border-width: 1px; border-color: medal;
+                                        pscore := Text {
+                                            text: p.badge; color: medal-ink; font-size: 11.5px; font-weight: 800;
+                                            width: parent.width; height: parent.height;
+                                            horizontal-alignment: center; vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: p.title;
+                                    color: Theme.tx; font-size: p.rank == 1 ? 15.5px : 14px; font-weight: 800;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: p.sub != "" ? p.sub : "综合榜单入选模型";
+                                    color: Theme.tx2; font-size: 11.5px; overflow: elide;
+                                }
+                            }
+                            Rectangle {
+                                height: p.rank == 1 ? 28px : p.rank == 2 ? 18px : 10px;
+                                background: medal-soft;
+                                Rectangle { x: 0px; y: 0px; width: parent.width; height: 1px; background: Theme.hair; opacity: 0.6; }
+                                if p.rank != 3: Text {
+                                    text: "#" + p.rank;
+                                    color: medal-ink; font-size: 10.5px; font-weight: 800; opacity: 0.8;
+                                    width: parent.width; height: parent.height;
+                                    horizontal-alignment: center; vertical-alignment: center;
+                                }
+                            }
+                        }
+                        ptap := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.select-item(p.key, p.title, p.sub, p.detail); }
+                        }
+                    }
+                }
+            }
+
+            // Rounded Ranking Table
+            Rectangle {
+                vertical-stretch: 1; border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair; clip: true;
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 34px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 10px;
+                            Text { text: "名次"; width: 46px; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: "模型"; horizontal-stretch: 1; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: "机构"; width: 130px; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+                            Text { text: "榜单分数"; width: 84px; color: Theme.tx2; font-size: 11.5px; font-weight: 600; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.hair; }
+                    if root.rows.length == 0: Text {
+                        text: root.choice == 0 && root.rank-only-open ? "当前缓存无已标注的开放权重模型" : "当前榜单暂无数据";
+                        color: Theme.tx2; font-size: 13px; height: 48px; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    if root.rows.length > 0: ScrollView {
+                        vertical-stretch: 1;
+                        VerticalLayout {
+                            alignment: start; spacing: 0px;
+                            for r in root.rows: VerticalLayout {
+                                Rectangle {
+                                    height: 38px;
+                                    background: root.panel-key == r.key ? Theme.acc-soft : (rtap.has-hover ? Theme.s2 : transparent);
+                                    HorizontalLayout {
+                                        padding-left: 14px; padding-right: 14px; spacing: 10px;
+                                        Text {
+                                            text: r.rank > 0 ? "#" + r.rank : "—";
+                                            width: 46px; color: r.rank == 1 ? Theme.acc : Theme.tx2;
+                                            font-size: 12.5px; font-weight: r.rank <= 3 && r.rank > 0 ? 800 : 500;
+                                            vertical-alignment: center;
+                                        }
+                                        Text { text: r.title; horizontal-stretch: 1; color: Theme.tx; font-size: 13px; font-weight: root.panel-key == r.key ? 700 : 600; vertical-alignment: center; overflow: elide; }
+                                        Text { text: r.sub; width: 130px; color: Theme.tx2; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                                        Text { text: r.badge == "" ? "—" : r.badge; width: 84px; color: Theme.acc-tx; font-size: 13px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+                                    }
+                                    rtap := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.select-item(r.key, r.title, r.sub, r.detail); }
+                                    }
+                                }
+                                Rectangle { height: 1px; background: Theme.hair; opacity: 0.55; }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Inline selected model metrics drawer
+            if root.panel-key != "" && root.panel-detail != "": Rectangle {
+                height: 112px; border-radius: 12px; background: Theme.s1; border-width: 1px; border-color: Theme.acc;
+                VerticalLayout {
+                    padding: 10px; spacing: 5px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: root.panel-title; color: Theme.tx; font-size: 13.5px; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: "详细实测数据"; color: Theme.acc-tx; font-size: 11px; font-weight: 600; }
+                    }
+                    ScrollView {
+                        vertical-stretch: 1;
+                        Text { text: root.panel-detail; color: Theme.tx2; font-size: 12px; wrap: word-wrap; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================== Page 5: 模型对比 + 新版雷达图 ========================
+
+component CompareSlotCard inherits Rectangle {
+    in property <int> slot;
+    in property <string> slot-label;
+    in property <color> accent-color;
+    in property <CompareSlotInfo> info;
+    in property <bool> selected-for-pick;
+    callback pick();
+    callback clear();
+
+    horizontal-stretch: 1; min-width: 0px;
+    border-radius: 12px;
+    background: root.selected-for-pick ? Theme.acc-soft : (ctap.has-hover ? Theme.s2 : Theme.s1);
+    border-width: root.selected-for-pick ? 1.5px : 1px;
+    border-color: root.selected-for-pick ? root.accent-color : Theme.hair;
+    clip: true;
+
+    Rectangle { x: 0px; y: 0px; width: parent.width; height: 4px; background: root.accent-color; }
+    ctap := TouchArea { mouse-cursor: pointer; clicked => { root.pick(); } }
+    VerticalLayout {
+        padding: 10px; padding-top: 12px; spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.slot-label; color: root.accent-color; font-size: 11px; font-weight: 800; horizontal-stretch: 1; vertical-alignment: center; }
+            if root.info.active: Rectangle {
+                height: 18px; width: 32px; border-radius: 6px;
+                background: cl-tap.has-hover ? Theme.s3 : transparent;
+                Text { text: "清除"; color: Theme.tx2; font-size: 10px; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                cl-tap := TouchArea { mouse-cursor: pointer; clicked => { root.clear(); } }
+            }
+        }
+        Text {
+            text: root.info.active ? root.info.name : "— 未选择 —";
+            color: root.info.active ? Theme.tx : Theme.tx2;
+            font-size: 12.5px; font-weight: root.info.active ? 700 : 500;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.info.active ? (root.info.sub + " · 点击重选") : "+ 点击搜索选择";
+            color: Theme.tx2; font-size: 10px; overflow: elide;
+        }
+    }
+}
+
+component CompareDimCell inherits Rectangle {
+    in property <string> val;
+    in property <string> bench;
+    in property <string> rank;
+    in property <bool> best;
+    horizontal-stretch: 1; min-width: 0px; border-radius: 8px;
+    background: root.best ? Theme.acc-soft : transparent;
+    VerticalLayout {
+        padding: 4px; alignment: center; spacing: 1px;
+        HorizontalLayout {
+            alignment: center; spacing: 4px;
+            Text { text: root.val; color: root.best ? Theme.acc-tx : (root.val == "未测" || root.val == "—" ? Theme.tx2 : Theme.tx); font-size: 12px; font-weight: 700; overflow: elide; }
+            if root.rank != "": Text { text: root.rank; color: Theme.tx2; font-size: 10px; vertical-alignment: center; }
+            if root.best: Text { text: "★"; color: Theme.acc-tx; font-size: 10px; font-weight: 800; vertical-alignment: center; }
+        }
+        if root.bench != "": Text { text: root.bench; color: Theme.tx2; font-size: 9.5px; horizontal-alignment: center; overflow: elide; }
+    }
+}
+
+component CompareSpecCell inherits Rectangle {
+    in property <string> val;
+    in property <bool> best;
+    horizontal-stretch: 1; min-width: 0px; border-radius: 6px;
+    background: root.best ? Theme.acc-soft : transparent;
+    Text {
+        text: root.best ? "★ " + root.val : root.val;
+        color: root.best ? Theme.acc-tx : (root.val == "未测" || root.val == "—" ? Theme.tx2 : Theme.tx);
+        font-size: 11.5px; font-weight: root.best ? 700 : 400;
+        horizontal-alignment: center; vertical-alignment: center; width: parent.width; height: parent.height; overflow: elide;
+    }
+}
+
+export component CompareView inherits Rectangle {
+    in-out property <int> choice: 0;
+    in-out property <string> query;
+    in property <string> panel-key;
+    in property <string> panel-status;
+    in property <string> compare-left;
+    in property <string> compare-right;
+    in property <string> compare-third;
+    in property <string> compare-fourth;
+    in property <string> compare-fifth;
+    in property <string> compare-summary;
+    in property <[CompareRowView]> compare-lines;
+    in property <[SimpleEntryRef]> catalog-rows;
+    in property <bool> busy: false;
+    callback source-changed();
+    callback swap-models();
+    callback pin-model(int);
+    callback select-catalog(string, string, string, string);
+    callback refresh();
+
+    property <int> active-count:
+        (root.compare-left != "" ? 1 : 0)
+        + (root.compare-right != "" ? 1 : 0)
+        + (root.compare-third != "" ? 1 : 0)
+        + (root.compare-fourth != "" ? 1 : 0)
+        + (root.compare-fifth != "" ? 1 : 0);
+    property <bool> has-any: root.active-count > 0;
+    property <bool> has-d: root.compare-fourth != "";
+    property <bool> has-e: root.compare-fifth != "";
+    property <[string]> slot-names: ["模型 A", "模型 B", "模型 C", "模型 D", "模型 E"];
+
+    ScrollView {
+        width: parent.width; height: parent.height;
+        VerticalLayout {
+            alignment: start;
+            padding: 4px; padding-right: 12px; spacing: 12px;
+
+            // Header bar
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: "模型对比"; color: Theme.tx; font-size: 22px; font-weight: 800; vertical-alignment: center; }
+                Text { text: "最多并排 5 个，支持即时搜索选型，★ 表示领先"; color: Theme.tx2; font-size: 12px; vertical-alignment: center; }
+                Rectangle { horizontal-stretch: 1; }
+                ComboBox {
+                    width: 150px;
+                    model: ["AA", "Arena 文本", "LiveBench", "Vals", "Arena 视觉", "Arena 文档"];
+                    current-index <=> root.choice;
+                    selected => { root.source-changed(); }
+                }
+                ActionPill {
+                    text: "轮换顺序"; compact: true; outlined: true;
+                    enabled: root.active-count >= 2;
+                    clicked => { root.swap-models(); }
+                }
+                ActionPill { text: root.busy ? "同步中" : "刷新"; compact: true; accent: true; enabled: !root.busy; clicked => { root.refresh(); } }
+            }
+
+            // One-Line Summary Banner
+            Rectangle {
+                border-radius: 12px; background: #2B2118; border-width: 1px; border-color: Theme.acc;
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 10px; spacing: 10px;
+                    Text { text: "一句话结论"; color: #E8955A; font-size: 11px; font-weight: 800; vertical-alignment: center; horizontal-stretch: 0; }
+                    Text {
+                        text: root.compare-summary != "" ? root.compare-summary : "请点击下方任意槽位（A–E）或直接搜索选择 2–5 个模型开始对比。";
+                        color: #F5EEE3; font-size: 13px; font-weight: 700; wrap: word-wrap; horizontal-stretch: 1; vertical-alignment: center;
+                    }
+                }
+            }
+
+            // 5 Slot Cards (A / B / C / D / E)
+            HorizontalLayout {
+                spacing: 8px;
+                CompareSlotCard {
+                    slot: 0; slot-label: "模型 A"; accent-color: #B5581A; info: AiEpicState.compare-slot-a;
+                    selected-for-pick: AiEpicState.compare-picker-open && AiEpicState.compare-active-picker-slot == 0;
+                    pick => { AiEpicState.compare-active-picker-slot = 0; AiEpicState.compare-picker-open = true; }
+                    clear => { AiEpicState.clear-compare-slot(0); }
+                }
+                CompareSlotCard {
+                    slot: 1; slot-label: "模型 B"; accent-color: #2E5BA8; info: AiEpicState.compare-slot-b;
+                    selected-for-pick: AiEpicState.compare-picker-open && AiEpicState.compare-active-picker-slot == 1;
+                    pick => { AiEpicState.compare-active-picker-slot = 1; AiEpicState.compare-picker-open = true; }
+                    clear => { AiEpicState.clear-compare-slot(1); }
+                }
+                CompareSlotCard {
+                    slot: 2; slot-label: "模型 C"; accent-color: #1E7347; info: AiEpicState.compare-slot-c;
+                    selected-for-pick: AiEpicState.compare-picker-open && AiEpicState.compare-active-picker-slot == 2;
+                    pick => { AiEpicState.compare-active-picker-slot = 2; AiEpicState.compare-picker-open = true; }
+                    clear => { AiEpicState.clear-compare-slot(2); }
+                }
+                CompareSlotCard {
+                    slot: 3; slot-label: "模型 D"; accent-color: #7C3AED; info: AiEpicState.compare-slot-d;
+                    selected-for-pick: AiEpicState.compare-picker-open && AiEpicState.compare-active-picker-slot == 3;
+                    pick => { AiEpicState.compare-active-picker-slot = 3; AiEpicState.compare-picker-open = true; }
+                    clear => { AiEpicState.clear-compare-slot(3); }
+                }
+                CompareSlotCard {
+                    slot: 4; slot-label: "模型 E"; accent-color: #D97706; info: AiEpicState.compare-slot-e;
+                    selected-for-pick: AiEpicState.compare-picker-open && AiEpicState.compare-active-picker-slot == 4;
+                    pick => { AiEpicState.compare-active-picker-slot = 4; AiEpicState.compare-picker-open = true; }
+                    clear => { AiEpicState.clear-compare-slot(4); }
+                }
+            }
+
+            // Searchable Model Picker Panel (right below slot cards)
+            Rectangle {
+                border-radius: 14px; background: Theme.s1; border-width: 1px;
+                border-color: AiEpicState.compare-picker-open ? Theme.acc : Theme.hair;
+                VerticalLayout {
+                    padding: 10px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        Text { text: "选入:"; color: Theme.tx2; font-size: 11.5px; font-weight: 700; vertical-alignment: center; }
+                        for lbl[idx] in ["A", "B", "C", "D", "E"]: Rectangle {
+                            width: 26px; height: 26px; border-radius: 7px;
+                            border-width: 1px;
+                            property <color> sc: idx == 0 ? #B5581A : idx == 1 ? #2E5BA8 : idx == 2 ? #1E7347 : idx == 3 ? #7C3AED : #D97706;
+                            border-color: AiEpicState.compare-active-picker-slot == idx ? self.sc : Theme.hair;
+                            background: AiEpicState.compare-active-picker-slot == idx ? self.sc : Theme.s2;
+                            Text {
+                                text: lbl;
+                                color: AiEpicState.compare-active-picker-slot == idx ? #ffffff : Theme.tx;
+                                font-size: 11.5px; font-weight: 800;
+                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { AiEpicState.compare-active-picker-slot = idx; AiEpicState.compare-picker-open = true; } }
+                        }
+                        LineEdit {
+                            placeholder-text: "实时搜索模型名或厂商（如 claude / gpt / gemini / qwen）…";
+                            text <=> AiEpicState.compare-filter;
+                            horizontal-stretch: 1;
+                            edited(txt) => {
+                                AiEpicState.compare-picker-open = true;
+                                AiEpicState.filter-compare-catalog(txt);
+                            }
+                            accepted(txt) => {
+                                AiEpicState.compare-picker-open = true;
+                                AiEpicState.filter-compare-catalog(txt);
+                            }
+                        }
+                        Text {
+                            text: AiEpicState.compare-filtered-catalog.length + " / " + AiEpicState.compare-catalog-total;
+                            color: Theme.tx2; font-size: 11px; vertical-alignment: center;
+                        }
+                        ActionPill {
+                            text: AiEpicState.compare-picker-open ? "收起列表" : "展开全部模型";
+                            compact: true; outlined: true;
+                            clicked => { AiEpicState.compare-picker-open = !AiEpicState.compare-picker-open; }
+                        }
+                        LineEdit { placeholder-text: "后端检索"; text <=> root.query; width: 108px; accepted => { root.refresh(); } }
+                        ActionPill { text: "查询"; compact: true; accent: true; enabled: !root.busy; clicked => { root.refresh(); } }
+                    }
+                    if AiEpicState.compare-picker-open: ScrollView {
+                        height: 210px;
+                        VerticalLayout {
+                            alignment: start; spacing: 4px;
+                            if AiEpicState.compare-filtered-catalog.length == 0: Text {
+                                text: "没有匹配该关键字的模型";
+                                color: Theme.tx2; font-size: 12.5px; height: 42px; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            for r in AiEpicState.compare-filtered-catalog: Rectangle {
+                                height: 34px; border-radius: 8px;
+                                background: root.panel-key == r.key ? Theme.acc-soft : (rt.has-hover ? Theme.s3 : Theme.s2);
+                                rt := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, AiEpicState.compare-active-picker-slot);
+                                    }
+                                }
+                                HorizontalLayout {
+                                    padding-left: 10px; padding-right: 8px; spacing: 6px;
+                                    if r.rank > 0: Text { text: "#" + r.rank; width: 32px; color: Theme.acc-tx; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                    Text { text: r.title; color: Theme.tx; font-size: 12.5px; font-weight: 600; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                    if r.sub != "": Text { text: r.sub; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                                    if r.badge != "": Text { text: r.badge; color: Theme.acc-tx; font-size: 11px; font-weight: 700; vertical-alignment: center; }
+                                    ActionPill {
+                                        text: "填入" + root.slot-names[AiEpicState.compare-active-picker-slot];
+                                        compact: true; accent: true;
+                                        clicked => {
+                                            AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, AiEpicState.compare-active-picker-slot);
+                                            AiEpicState.compare-picker-open = false;
+                                        }
+                                    }
+                                    ActionPill { text: "A"; compact: true; outlined: true; clicked => { AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, 0); } }
+                                    ActionPill { text: "B"; compact: true; outlined: true; clicked => { AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, 1); } }
+                                    ActionPill { text: "C"; compact: true; outlined: true; clicked => { AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, 2); } }
+                                    ActionPill { text: "D"; compact: true; outlined: true; clicked => { AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, 3); } }
+                                    ActionPill { text: "E"; compact: true; outlined: true; clicked => { AiEpicState.select-compare-catalog(r.key, r.title, r.sub, r.detail, 4); } }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Redesigned Capability Radar Chart (5 Polygons A..E)
+            if AiEpicState.radar-visible: Rectangle {
+                border-radius: 16px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 2px;
+                            Text { text: AiEpicState.radar-title; color: Theme.tx; font-size: 15px; font-weight: 800; }
+                            Text { text: AiEpicState.radar-subtitle; color: Theme.tx2; font-size: 11px; }
+                        }
+                        if AiEpicState.radar-focus-name != "": Rectangle {
+                            height: 26px; min-width: f-lbl.preferred-width + 20px; border-radius: 13px;
+                            background: Theme.acc-soft; border-width: 1px; border-color: Theme.acc;
+                            f-lbl := Text {
+                                text: "聚焦 · " + AiEpicState.radar-focus-name;
+                                color: Theme.acc-tx; font-size: 11.5px; font-weight: 700;
+                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: 18px;
+                        // Left 440x320 Vector Radar Canvas
+                        Rectangle {
+                            width: 440px; height: 320px; horizontal-stretch: 0; vertical-stretch: 0;
+                            border-radius: 12px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                            if AiEpicState.radar-grid-rings != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-grid-rings;
+                                stroke: Theme.hair; stroke-width: 1px; fill: transparent;
+                            }
+                            if AiEpicState.radar-grid-axes != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-grid-axes;
+                                stroke: Theme.hair; stroke-width: 1px; fill: transparent;
+                            }
+                            if AiEpicState.radar-poly-0 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-0;
+                                fill: #B5581A; stroke: transparent;
+                                opacity: AiEpicState.radar-focus-slot == 0 ? 0.28 : 0.10;
+                            }
+                            if AiEpicState.radar-poly-0 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-0;
+                                fill: transparent; stroke: #B5581A;
+                                stroke-width: AiEpicState.radar-focus-slot == 0 ? 2.4px : 1.4px;
+                                opacity: AiEpicState.radar-focus-slot == 0 ? 0.95 : 0.55;
+                            }
+                            if AiEpicState.radar-poly-1 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-1;
+                                fill: #2E5BA8; stroke: transparent;
+                                opacity: AiEpicState.radar-focus-slot == 1 ? 0.28 : 0.10;
+                            }
+                            if AiEpicState.radar-poly-1 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-1;
+                                fill: transparent; stroke: #2E5BA8;
+                                stroke-width: AiEpicState.radar-focus-slot == 1 ? 2.4px : 1.4px;
+                                opacity: AiEpicState.radar-focus-slot == 1 ? 0.95 : 0.55;
+                            }
+                            if AiEpicState.radar-poly-2 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-2;
+                                fill: #1E7347; stroke: transparent;
+                                opacity: AiEpicState.radar-focus-slot == 2 ? 0.28 : 0.10;
+                            }
+                            if AiEpicState.radar-poly-2 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-2;
+                                fill: transparent; stroke: #1E7347;
+                                stroke-width: AiEpicState.radar-focus-slot == 2 ? 2.4px : 1.4px;
+                                opacity: AiEpicState.radar-focus-slot == 2 ? 0.95 : 0.55;
+                            }
+                            if AiEpicState.radar-poly-3 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-3;
+                                fill: #7C3AED; stroke: transparent;
+                                opacity: AiEpicState.radar-focus-slot == 3 ? 0.28 : 0.10;
+                            }
+                            if AiEpicState.radar-poly-3 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-3;
+                                fill: transparent; stroke: #7C3AED;
+                                stroke-width: AiEpicState.radar-focus-slot == 3 ? 2.4px : 1.4px;
+                                opacity: AiEpicState.radar-focus-slot == 3 ? 0.95 : 0.55;
+                            }
+                            if AiEpicState.radar-poly-4 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-4;
+                                fill: #D97706; stroke: transparent;
+                                opacity: AiEpicState.radar-focus-slot == 4 ? 0.28 : 0.10;
+                            }
+                            if AiEpicState.radar-poly-4 != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-poly-4;
+                                fill: transparent; stroke: #D97706;
+                                stroke-width: AiEpicState.radar-focus-slot == 4 ? 2.4px : 1.4px;
+                                opacity: AiEpicState.radar-focus-slot == 4 ? 0.95 : 0.55;
+                            }
+                            if AiEpicState.radar-focus-dots != "": Path {
+                                x: 0px; y: 0px; width: 440px; height: 320px;
+                                viewbox-x: 0; viewbox-y: 0; viewbox-width: 440; viewbox-height: 320;
+                                commands: AiEpicState.radar-focus-dots;
+                                fill: AiEpicState.radar-focus-slot == 1 ? #2E5BA8 : AiEpicState.radar-focus-slot == 2 ? #1E7347 : AiEpicState.radar-focus-slot == 3 ? #7C3AED : AiEpicState.radar-focus-slot == 4 ? #D97706 : #B5581A;
+                                stroke: Theme.s1; stroke-width: 1px;
+                            }
+                            for ax in AiEpicState.radar-axes: Rectangle {
+                                x: ax.x * 1px - 52px;
+                                y: ax.y * 1px - 18px;
+                                width: 104px; height: 36px;
+                                VerticalLayout {
+                                    spacing: 1px; alignment: center;
+                                    Text {
+                                        text: ax.label; color: Theme.tx; font-size: 10.5px; font-weight: 700;
+                                        horizontal-alignment: center; overflow: elide;
+                                    }
+                                    Text {
+                                        text: ax.grade + " · " + ax.value;
+                                        color: ax.grade-level == 1 ? #d97706 : ax.grade-level == 2 ? #2E5BA8 : ax.grade-level == 3 ? #1E7347 : ax.grade-level >= 4 ? Theme.acc-tx : Theme.tx2;
+                                        font-size: 9.5px; font-weight: 700;
+                                        horizontal-alignment: center; overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Right Interactive Legend & Dimension Grades
+                        VerticalLayout {
+                            horizontal-stretch: 1; min-width: 0px; spacing: 8px; alignment: start;
+                            Text { text: "模型图例（点击切换聚焦）"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; }
+                            VerticalLayout {
+                                spacing: 5px;
+                                for leg in AiEpicState.radar-legend: Rectangle {
+                                    height: 32px; border-radius: 9px;
+                                    property <color> lcol: leg.color-idx == 1 ? #2E5BA8 : leg.color-idx == 2 ? #1E7347 : leg.color-idx == 3 ? #7C3AED : leg.color-idx == 4 ? #D97706 : #B5581A;
+                                    border-width: leg.active ? 1.5px : 1px;
+                                    border-color: leg.active ? self.lcol : Theme.hair;
+                                    background: leg.active ? Theme.acc-soft : (ltap.has-hover ? Theme.s2 : transparent);
+                                    HorizontalLayout {
+                                        padding-left: 10px; padding-right: 10px; spacing: 8px;
+                                        VerticalLayout {
+                                            alignment: center;
+                                            Rectangle { width: 10px; height: 10px; border-radius: 5px; background: lcol; }
+                                        }
+                                        Text { text: leg.name; color: Theme.tx; font-size: 12px; font-weight: leg.active ? 700 : 500; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                                        if leg.summary != "": Text { text: leg.summary; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                                    }
+                                    ltap := TouchArea { mouse-cursor: pointer; clicked => { AiEpicState.set-radar-focus(leg.slot); } }
+                                }
+                            }
+                            Text { text: "聚焦模型各维度评级"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; }
+                            VerticalLayout {
+                                spacing: 3px;
+                                for b in AiEpicState.radar-focus-badges: HorizontalLayout {
+                                    spacing: 8px;
+                                    Text { text: b.label; color: Theme.tx; font-size: 11.5px; horizontal-stretch: 1; overflow: elide; }
+                                    Text {
+                                        text: b.grade;
+                                        color: b.grade-level == 1 ? #d97706 : b.grade-level == 2 ? #2E5BA8 : b.grade-level == 3 ? #1E7347 : Theme.tx2;
+                                        font-size: 11.5px; font-weight: 700;
+                                    }
+                                    Text { text: b.value; width: 54px; color: Theme.tx2; font-size: 11.5px; horizontal-alignment: right; }
+                                }
+                            }
+                            Text { text: "分档：A ≥90% · B ≥75% · C ≥50% · D ≥20% · E <20%"; color: Theme.tx2; font-size: 10px; wrap: word-wrap; }
+                            if AiEpicState.radar-warning != "": Text { text: AiEpicState.radar-warning; color: Theme.acc-tx; font-size: 10.5px; wrap: word-wrap; }
+                        }
+                    }
+                }
+            }
+
+            // Section 1: 8-Dimension Capability Matrix Table
+            if AiEpicState.compare-dim-rows.length > 0 && root.has-any: Rectangle {
+                border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair; clip: true;
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 40px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 8px;
+                            Text { text: "各维度实测对照矩阵"; color: Theme.tx; font-size: 13.5px; font-weight: 800; vertical-alignment: center; }
+                            Text { text: "同基准自动标注组内领先与全网排名"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.hair; }
+                    Rectangle {
+                        height: 34px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 6px;
+                            Text { text: "能力维度"; width: (root.has-d || root.has-e) ? 140px : 175px; color: Theme.tx2; font-size: 11.5px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: root.compare-left == "" ? "模型 A" : root.compare-left; horizontal-stretch: 1; color: #B5581A; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            Text { text: root.compare-right == "" ? "模型 B" : root.compare-right; horizontal-stretch: 1; color: #2E5BA8; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            Text { text: root.compare-third == "" ? "模型 C" : root.compare-third; horizontal-stretch: 1; color: #1E7347; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            if root.has-d: Text { text: root.compare-fourth; horizontal-stretch: 1; color: #7C3AED; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            if root.has-e: Text { text: root.compare-fifth; horizontal-stretch: 1; color: #D97706; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.hair; }
+                    for drow in AiEpicState.compare-dim-rows: VerticalLayout {
+                        Rectangle {
+                            min-height: 46px;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; padding-top: 5px; padding-bottom: 5px; spacing: 6px;
+                                VerticalLayout {
+                                    width: (root.has-d || root.has-e) ? 140px : 175px; alignment: center; spacing: 1px;
+                                    Text { text: drow.dim-name; color: Theme.tx; font-size: 12px; font-weight: 700; overflow: elide; }
+                                    Text { text: drow.dim-desc; color: Theme.tx2; font-size: 10px; overflow: elide; }
+                                }
+                                CompareDimCell { val: drow.val-a; bench: drow.bench-a; rank: drow.rank-a; best: drow.best-a; }
+                                CompareDimCell { val: drow.val-b; bench: drow.bench-b; rank: drow.rank-b; best: drow.best-b; }
+                                CompareDimCell { val: drow.val-c; bench: drow.bench-c; rank: drow.rank-c; best: drow.best-c; }
+                                if root.has-d: CompareDimCell { val: drow.val-d; bench: drow.bench-d; rank: drow.rank-d; best: drow.best-d; }
+                                if root.has-e: CompareDimCell { val: drow.val-e; bench: drow.bench-e; rank: drow.rank-e; best: drow.best-e; }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.hair; opacity: 0.5; }
+                    }
+                }
+            }
+
+            // Section 2: Pricing, Speed, Latency & Spec Matrix Table
+            if root.has-any: Rectangle {
+                border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair; clip: true;
+                VerticalLayout {
+                    spacing: 0px;
+                    Rectangle {
+                        height: 36px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 14px; padding-right: 14px; spacing: 6px;
+                            Text { text: "价格 · 延迟 · 规格实测对照"; width: (root.has-d || root.has-e) ? 140px : 175px; color: Theme.tx; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                            Text { text: root.compare-left == "" ? "模型 A" : root.compare-left; horizontal-stretch: 1; color: #B5581A; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            Text { text: root.compare-right == "" ? "模型 B" : root.compare-right; horizontal-stretch: 1; color: #2E5BA8; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            Text { text: root.compare-third == "" ? "模型 C" : root.compare-third; horizontal-stretch: 1; color: #1E7347; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            if root.has-d: Text { text: root.compare-fourth; horizontal-stretch: 1; color: #7C3AED; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                            if root.has-e: Text { text: root.compare-fifth; horizontal-stretch: 1; color: #D97706; font-size: 11.5px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                        }
+                    }
+                    Rectangle { height: 1px; background: Theme.hair; }
+                    if root.compare-lines.length == 0: Text { text: "所选模型暂无可对齐的指标"; color: Theme.tx2; font-size: 13px; height: 40px; horizontal-alignment: center; vertical-alignment: center; }
+                    for line in root.compare-lines: VerticalLayout {
+                        Rectangle {
+                            height: 36px;
+                            HorizontalLayout {
+                                padding-left: 14px; padding-right: 14px; spacing: 6px;
+                                VerticalLayout {
+                                    width: (root.has-d || root.has-e) ? 140px : 175px; alignment: center; spacing: 1px;
+                                    Text { text: line.label; color: Theme.tx; font-size: 11.5px; font-weight: 600; overflow: elide; }
+                                    if line.unit != "": Text { text: line.unit; color: Theme.tx2; font-size: 9.5px; overflow: elide; }
+                                }
+                                CompareSpecCell { val: line.left; best: line.best == 0; }
+                                CompareSpecCell { val: line.middle; best: line.best == 1; }
+                                CompareSpecCell { val: line.right; best: line.best == 2; }
+                                if root.has-d: CompareSpecCell { val: line.fourth; best: line.best == 3; }
+                                if root.has-e: CompareSpecCell { val: line.fifth; best: line.best == 4; }
+                            }
+                        }
+                        Rectangle { height: 1px; background: Theme.hair; opacity: 0.5; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ======================== Page 6: Epic 喜加一 ========================
+
+export component EpicView inherits Rectangle {
+    in-out property <int> epic-tab: 0;
+    in-out property <bool> claim-confirmed: false;
+    in-out property <bool> auto-confirmed: false;
+    in property <int> epic-auto: -1;
+    in property <int> epic-count: 0;
+    in property <bool> epic-running: false;
+    in property <string> epic-progress;
+    in property <string> panel-status;
+    in property <string> item-link;
+    in property <bool> busy: false;
+    callback epic-filter();
+    callback epic-action(string);
+    callback open-link();
+
+    ScrollView {
+        width: parent.width; height: parent.height;
+        VerticalLayout {
+            alignment: start;
+            padding: 4px; padding-right: 12px; spacing: 16px;
+
+            // Top Toolbar
+            HorizontalLayout {
+                spacing: 12px;
+                Text { text: "Epic 喜加一"; color: Theme.tx; font-size: 22px; font-weight: 800; vertical-alignment: center; }
+                if root.epic-auto == 0: CheckBox {
+                    text: "开启每周自动领取";
+                    checked <=> root.auto-confirmed;
+                }
+                ActionPill {
+                    text: root.epic-auto < 0 ? "自动领取未知" : root.epic-auto == 1 ? "✓ 自动领取已开启（点击关闭）" : "开启自动领取";
+                    compact: true; outlined: root.epic-auto != 1; accent: root.epic-auto == 1;
+                    enabled: !root.busy && !root.epic-running && (root.epic-auto == 1 || (root.epic-auto == 0 && root.auto-confirmed));
+                    clicked => { root.epic-action("@auto"); }
+                }
+                Text {
+                    text: root.epic-running ? "正在领取…" : root.panel-status;
+                    color: Theme.tx2; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+                }
+                ActionPill { text: root.busy ? "检测中" : "立即检测"; compact: true; outlined: true; enabled: !root.busy && !root.epic-running; clicked => { root.epic-action(""); } }
+            }
+
+            // Hero Showcase Cards (2:1 or full width)
+            if !AiEpicState.epic-has-hero: Rectangle {
+                height: 180px; border-radius: 18px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                Text { text: "当前暂无进行中的免费游戏活动"; color: Theme.tx2; font-size: 14px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+
+            if AiEpicState.epic-has-hero: HorizontalLayout {
+                spacing: 14px;
+                // Primary Game Card
+                Rectangle {
+                    horizontal-stretch: 2; min-width: 0px; height: 204px;
+                    border-radius: 18px; background: #2B2118; clip: true;
+                    // Decorative architectural backdrop + top-right tag
+                    Rectangle {
+                        x: parent.width - 140px; y: -40px; width: 180px; height: 180px;
+                        border-radius: 90px; background: #4A3B2E; opacity: 0.65;
+                    }
+                    Rectangle {
+                        x: parent.width - 190px; y: -70px; width: 250px; height: 250px;
+                        border-radius: 125px; border-width: 1.5px; border-color: #E8955A; opacity: 0.28; background: transparent;
+                    }
+                    Text {
+                        x: parent.width - 84px; y: 14px; width: 70px;
+                        text: AiEpicState.epic-hero.status; color: #D9C9B3; font-size: 11px; horizontal-alignment: right;
+                    }
+                    if AiEpicState.epic-hero.has-url: Rectangle {
+                        x: 16px; y: 12px; height: 26px; width: 78px; border-radius: 8px; background: rgba(31,26,21,0.72);
+                        Text { text: "商店详情 ↗"; color: #F5EEE3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { AiEpicState.select-epic-game(AiEpicState.epic-hero.key); root.open-link(); }
+                        }
+                    }
+                    // Bottom Scrim
+                    Rectangle {
+                        x: 0px; y: parent.height - 112px; width: parent.width; height: 112px;
+                        background: rgba(31, 26, 21, 0.88);
+                        VerticalLayout {
+                            padding: 16px; spacing: 6px; alignment: end;
+                            HorizontalLayout {
+                                spacing: 12px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 4px;
+                                    HorizontalLayout {
+                                        Rectangle {
+                                            height: 22px; width: hb-lbl.preferred-width + 14px; border-radius: 6px;
+                                            background: AiEpicState.epic-hero.claimed ? #9FD6B5 : #E8B98F;
+                                            hb-lbl := Text { text: AiEpicState.epic-hero.badge; color: #1F1A15; font-size: 11px; font-weight: 700; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                                        }
+                                        Rectangle { horizontal-stretch: 1; }
+                                    }
+                                    Text { text: AiEpicState.epic-hero.title; color: #F5EEE3; font-size: 22px; font-weight: 800; overflow: elide; }
+                                    Text { text: AiEpicState.epic-hero.subtitle; color: #D9C9B3; font-size: 11.5px; overflow: elide; }
+                                }
+                                if AiEpicState.epic-hero.has-countdown: HorizontalLayout {
+                                    spacing: 6px; alignment: end;
+                                    CountdownTile { val: AiEpicState.epic-hero.days; lbl: "天"; }
+                                    CountdownTile { val: AiEpicState.epic-hero.hours; lbl: "时"; }
+                                    CountdownTile { val: AiEpicState.epic-hero.mins; lbl: "分"; }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Secondary Free Game Card (when present)
+                if AiEpicState.epic-has-second: Rectangle {
+                    horizontal-stretch: 1; min-width: 0px; height: 204px;
+                    border-radius: 18px; background: #3E4A5A; clip: true;
+                    Rectangle {
+                        x: 0px; y: parent.height - 112px; width: parent.width; height: 112px;
+                        background: rgba(31, 26, 21, 0.88);
+                        VerticalLayout {
+                            padding: 16px; spacing: 6px; alignment: end;
+                            HorizontalLayout {
+                                Rectangle {
+                                    height: 22px; width: sb-lbl.preferred-width + 14px; border-radius: 6px;
+                                    background: AiEpicState.epic-second.claimed ? #9FD6B5 : #E8B98F;
+                                    sb-lbl := Text { text: AiEpicState.epic-second.badge; color: #1F1A15; font-size: 11px; font-weight: 700; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                            }
+                            Text { text: AiEpicState.epic-second.title; color: #F5EEE3; font-size: 17px; font-weight: 800; overflow: elide; }
+                            Text { text: AiEpicState.epic-second.subtitle; color: #D3DCE8; font-size: 11px; overflow: elide; }
+                        }
+                    }
+                }
+            }
+
+            if AiEpicState.epic-has-hero && (AiEpicState.epic-hero.claimable || AiEpicState.epic-second.claimable) && !root.epic-running: Rectangle {
+                border-radius: 12px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                HorizontalLayout {
+                    padding-left: 14px; padding-right: 14px; padding-top: 8px; padding-bottom: 8px; spacing: 10px;
+                    CheckBox { text: "确认用当前 Epic 账号领取"; checked <=> root.claim-confirmed; }
+                    Rectangle { horizontal-stretch: 1; }
+                    if AiEpicState.epic-hero.claimable: ActionPill {
+                        text: "领取当前免费"; compact: true; accent: true;
+                        enabled: !root.busy && root.claim-confirmed;
+                        clicked => {
+                            AiEpicState.select-epic-game(AiEpicState.epic-hero.key);
+                            root.epic-action(AiEpicState.epic-hero.key);
+                        }
+                    }
+                    if AiEpicState.epic-second.claimable: ActionPill {
+                        text: "领取第二款"; compact: true; outlined: true;
+                        enabled: !root.busy && root.claim-confirmed;
+                        clicked => {
+                            AiEpicState.select-epic-game(AiEpicState.epic-second.key);
+                            root.epic-action(AiEpicState.epic-second.key);
+                        }
+                    }
+                    if root.epic-count > 1: ActionPill {
+                        text: "领取全部 (" + root.epic-count + ")"; compact: true; outlined: true;
+                        enabled: !root.busy && root.claim-confirmed;
+                        clicked => { root.epic-action("@all"); }
+                    }
+                }
+            }
+
+            if root.epic-progress != "": Rectangle {
+                border-radius: 10px; background: Theme.s1; border-width: 1px; border-color: Theme.acc;
+                VerticalLayout {
+                    padding: 10px;
+                    Text { text: root.epic-progress; color: Theme.tx; font-size: 12.5px; wrap: word-wrap; }
+                }
+            }
+
+            // Tab Switcher + Lower Showcase
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: root.epic-tab == 2 ? "领取记录" : "下周预告"; color: Theme.tx; font-size: 16px; font-weight: 800; vertical-alignment: center; }
+                Text { text: root.epic-tab == 2 ? ("共 " + AiEpicState.epic-history-count + " 条") : "开放领取后可自动入库"; color: Theme.tx2; font-size: 12px; vertical-alignment: center; horizontal-stretch: 1; }
+                ActionPill { text: "活动总览"; compact: true; accent: root.epic-tab != 2; outlined: root.epic-tab == 2; clicked => { root.epic-tab = 0; root.epic-filter(); } }
+                ActionPill { text: "领取记录 (" + AiEpicState.epic-history-count + ")"; compact: true; accent: root.epic-tab == 2; outlined: root.epic-tab != 2; clicked => { root.epic-tab = 2; root.epic-filter(); } }
+            }
+
+            if root.epic-tab != 2: HorizontalLayout {
+                spacing: 12px;
+                for item in AiEpicState.epic-upcoming: VerticalLayout {
+                    horizontal-stretch: 1; min-width: 0px; spacing: 6px; alignment: start;
+                    if !item.empty: Rectangle {
+                        height: 92px; border-radius: 12px; background: Theme.s3; border-width: 1px; border-color: Theme.hair;
+                        VerticalLayout {
+                            padding: 10px; alignment: center; spacing: 3px;
+                            Text { text: "即将上线"; color: Theme.acc-tx; font-size: 10.5px; font-weight: 700; horizontal-alignment: center; }
+                            Text { text: item.period; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; wrap: word-wrap; }
+                        }
+                    }
+                    if item.empty: Rectangle {
+                        height: 92px; border-radius: 12px; background: transparent; border-width: 1.5px; border-color: Theme.hair;
+                        Text { text: "官方还没公布"; color: Theme.tx2; font-size: 12px; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                    if !item.empty: Text { text: item.title; color: Theme.tx; font-size: 12.5px; font-weight: 700; overflow: elide; }
+                }
+                // 4th card: cumulative claimed count
+                Rectangle {
+                    horizontal-stretch: 1; min-width: 0px; height: 92px;
+                    border-radius: 12px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                    VerticalLayout {
+                        padding: 12px; spacing: 4px; alignment: center;
+                        Text { text: "累计领取"; color: Theme.tx2; font-size: 11.5px; }
+                        Text { text: AiEpicState.epic-history-count + " 款"; color: Theme.tx; font-size: 24px; font-weight: 800; }
+                        Text {
+                            text: "看领取记录 →"; color: Theme.acc-tx; font-size: 11.5px; font-weight: 600;
+                            TouchArea { mouse-cursor: pointer; clicked => { root.epic-tab = 2; root.epic-filter(); } }
+                        }
+                    }
+                }
+            }
+
+            if root.epic-tab == 2: Rectangle {
+                border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 10px; spacing: 4px;
+                    if AiEpicState.epic-history.length == 0: Text { text: "暂无领取记录"; color: Theme.tx2; font-size: 13px; height: 40px; horizontal-alignment: center; vertical-alignment: center; }
+                    for h in AiEpicState.epic-history: Rectangle {
+                        height: 38px; border-radius: 8px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 10px;
+                            Text { text: h.title; color: Theme.tx; font-size: 13px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+                            Text { text: h.meta; color: Theme.tx2; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
+                            Text { text: "已入库"; color: Theme.ok; font-size: 11.5px; font-weight: 700; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

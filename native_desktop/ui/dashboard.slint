@@ -1,0 +1,1807 @@
+import { ScrollView, ComboBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { DashPrefsState, DashSourceOption, DashPriceRow, DashCalDay, DashCustomRangePanel, DashSourcesPanel, DashBudgetEditor, DashPricingPanel } from "dash_prefs.slint";
+export { DashPrefsState, DashSourceOption, DashPriceRow, DashCalDay }
+import { DashExtra, DashEditBar, DashHiddenTray, DashEditHandle, DashTipBox, RippleCard, ImgCard } from "dash_cards.slint";
+
+export struct DashLayoutRow { first: string, second: string, first-idx: int, second-idx: int, first-title: string, second-title: string }
+export struct DashGridItem { id: string, title: string, order-index: int, col: int, row: int, span-w: int, span-h: int }
+export struct DashQuotaWin { label: string, pct: float, pct-text: string, reset-text: string, level: int }
+export struct DashQuotaSrc { id: string, title: string, plan: string, status-ok: bool, status-text: string, windows: [DashQuotaWin] }
+export struct DashAgentCard { key: string, tag: string, hermes: bool, name: string, tokens-text: string, cost-text: string, sub-text: string, when-text: string, ratio: float, focusable: bool, focused: bool, available: bool }
+export struct DashAgentPair { has-right: bool, left: DashAgentCard, right: DashAgentCard }
+export struct DashModelRow { rank: int, name: string, req-text: string, tok-text: string, hit-text: string, share-text: string, share: float, color-idx: int }
+export struct DashStreamRow { time: string, app: string, model: string, tokens: string, cost: string, status: string, ok: bool, latency: string }
+export struct DashWeatherDay { label: string, date: string, cond: string, hi: string, lo: string }
+export struct DashSysRow { label: string, value-text: string, pct: float, level: int, detail: string, is-net: bool }
+
+export struct DashTile { value: string, label: string, sub: string }
+export struct DashHourBar { part: float, hint: string, top: bool }
+export struct DashRankRow { index: int, name: string, sub: string, value: string, extra: string, share: float }
+
+export global DashState {
+    // Sessions (/api/stats/insight): totals, hours of the day and rankings.
+    in property <string> ins-status: "正在读取…";
+    in property <[DashTile]> ins-tiles;
+    in property <[DashHourBar]> ins-hours;
+    in property <string> ins-peak;
+    in property <string> ins-range;
+    in property <int> rank-tab: 0;
+    in property <[DashRankRow]> rank-rows;
+    callback set-rank-tab(int);
+
+    // Card layout order & visibility from /api/appearance (read-only).
+    in property <[DashLayoutRow]> layout-rows;
+    in property <[DashGridItem]> grid-items;
+    in property <int> grid-total-rows: 1;
+
+    // Hero card (/api/stats/pulse).
+    in property <bool> pulse-loading: true;
+    in property <bool> pulse-available: false;
+    in property <string> pulse-error;
+    in property <bool> hero-per-min: false;
+    in property <string> hero-rate: "—";
+    in property <string> hero-unit: "tok / s";
+    in property <string> hero-hour-tokens: "—";
+    in property <string> hero-hour-reqs: "—";
+    in property <string> hero-note: "等待本机实时脉搏数据…";
+    in property <string> hero-burst-old;
+    in property <string> hero-burst-recent;
+    in property <string> hero-star-path;
+    callback toggle-hero-unit(bool);
+
+    // Rate v-t curve (/api/stats/pulse & /api/stats/rate-series).
+    in property <int> vt-range: 60;
+    in property <int> vt-mode: 0;
+    in-out property <int> vt-model-index: 0;
+    in property <[string]> vt-models: ["全部模型"];
+    in property <string> vt-subtitle: "最近 1 小时纯文本生成速率 · 曲线下方面积 ∫v·dt = 累计生成 Token";
+    in property <string> vt-peak: "峰值 v: —";
+    in property <string> vt-avg: "均值 v: —";
+    in property <string> vt-now: "当前 v: —";
+    in property <string> vt-status: "加载中…";
+    in property <string> vt-grid-path;
+    in property <string> vt-area-path;
+    in property <string> vt-line-path;
+    in property <string> vt-y-top;
+    in property <string> vt-y-mid;
+    in property <string> vt-y-bot: "0";
+    in property <[string]> vt-x-labels;
+    callback set-vt-range(int);
+    callback set-vt-mode(int);
+    callback pick-vt-model();
+
+    // KPI cards (/api/stats/model-sources).
+    in property <string> kpi-win-label: "7 天";
+    in property <string> kpi-tokens: "暂无数据";
+    in property <string> kpi-tokens-sub: "等待来源统计…";
+    in property <string> kpi-cost: "暂无数据";
+    in property <string> kpi-cost-badge;
+    in property <string> kpi-cost-sub: "等待来源统计…";
+    in property <string> kpi-inout: "暂无数据";
+    in property <string> kpi-inout-share;
+    in property <string> kpi-inout-sub: "等待来源统计…";
+    in property <float> kpi-input-ratio: 0.5;
+    in property <string> kpi-hit: "暂无数据";
+    in property <string> kpi-hit-sub: "等待来源统计…";
+    in property <string> kpi-hit-track-path;
+    in property <string> kpi-hit-arc-path;
+
+    // Quota overview (/api/quota/overview, strictly read-only).
+    in property <bool> quota-loading: true;
+    in property <bool> quota-available: false;
+    in property <string> quota-error;
+    in property <string> quota-updated: "只读缓存";
+    in property <[DashQuotaSrc]> quota-sources;
+    callback refresh-quota();
+
+    // Agent cards (/api/stats/tools + pulse.tools_last) & independent per-card Agent filters.
+    in property <[DashAgentPair]> agent-pairs;
+    in property <[DashAgentCard]> agent-rows;
+    in property <string> agent-empty: "等待本机工具用量…";
+    in property <[string]> agent-filter-labels: ["全部 Agent"];
+    in-out property <int> area-agent-index: 0;
+    in-out property <int> stream-agent-index: 0;
+    callback pick-area-agent();
+    callback pick-stream-agent();
+
+    // Path keeps its aspect ratio, so charts are drawn for the real plot width & height.
+    in-out property <float> area-w: 640;
+    in-out property <float> area-h: 150;
+    in-out property <float> vt-w: 640;
+    in-out property <float> vt-h: 132;
+    in-out property <float> hm-w: 640;
+    in-out property <float> hm-h: 96;
+    callback plot-resized();
+
+    // Hourly stacked area chart (today / yesterday).
+    in property <int> area-day: 0;
+    in property <int> area-mode: 0;
+    in property <bool> area-show-in: true;
+    in property <bool> area-show-out: true;
+    in property <bool> area-show-cw: true;
+    in property <bool> area-show-cr: true;
+    in property <string> area-status: "加载中…";
+    in property <string> area-note;
+    in property <string> area-grid-path;
+    in property <string> area-layer-0;
+    in property <string> area-layer-1;
+    in property <string> area-layer-2;
+    in property <string> area-layer-3;
+    in property <string> area-y-top;
+    in property <string> area-y-mid;
+    in property <string> area-y-bot: "0";
+    in property <[string]> area-x-labels: ["00:00", "04:00", "08:00", "12:00", "16:00", "20:00", "23:00"];
+    callback set-area-day(int);
+    callback set-area-mode(int);
+    callback toggle-area-series(int);
+
+    // Model share breakdown (/api/stats/model-sources).
+    in property <string> models-status: "加载中…";
+    in property <string> models-count-text;
+    in property <string> models-notice;
+    in property <string> models-total-text: "—";
+    in-out property <int> model-source-index: 0;
+    in property <[string]> model-source-labels: ["全部合并"];
+    in property <[DashModelRow]> model-legend;
+    in property <[DashModelRow]> model-rows;
+    in property <bool> models-expanded: false;
+    in property <int> models-total-count: 0;
+    in property <string> model-donut-0;
+    in property <string> model-donut-1;
+    in property <string> model-donut-2;
+    in property <string> model-donut-3;
+    in property <string> model-donut-4;
+    in property <string> model-donut-5;
+    callback pick-model-source();
+    callback toggle-models-expanded();
+
+    // Token heatmap (/api/stats/daily-heatmap).
+    in property <bool> hm-available: false;
+    in property <string> hm-sub: "加载中…";
+    in property <string> hm-peak: "峰值 —";
+    in property <string> hm-streak: "连续 — 天";
+    in property <string> hm-note;
+    in property <int> hm-days: 180;
+    in property <int> hm-metric: 0;
+    in property <string> hm-lv0;
+    in property <string> hm-lv1;
+    in property <string> hm-lv2;
+    in property <string> hm-lv3;
+    in property <string> hm-lv4;
+    callback set-hm-days(int);
+    callback set-hm-metric(int);
+
+    // Request stream (/api/stats/pulse).
+    in property <string> stream-agent-label: "全部 Agent";
+    in property <string> stream-meta: "—";
+    in property <string> stream-empty: "等待本机实时数据…";
+    in property <[DashStreamRow]> stream-rows;
+    in property <bool> stream-expanded: false;
+    in property <int> stream-total-count: 0;
+    callback toggle-stream-expanded();
+
+    // Clock card (local timer + timezone from appearance).
+    in property <string> clock-time: "--:--:--";
+    in property <string> clock-week: "--";
+    in property <string> clock-date: "--";
+    in property <string> clock-tz-label: "本地";
+    callback cycle-clock-tz();
+
+    // Weather card (/api/weather).
+    in property <string> weather-city;
+    in property <bool> weather-ok: false;
+    in property <string> weather-empty: "未设置城市（请在外观配置中设置）";
+    in property <string> weather-temp: "—";
+    in property <string> weather-text;
+    in property <string> weather-meta;
+    in property <[DashWeatherDay]> weather-days;
+    callback refresh-weather();
+
+    // System monitor card (/api/sysmon).
+    in property <bool> sysmon-ok: false;
+    in property <string> sysmon-error: "加载中…";
+    in property <string> sysmon-uptime: "—";
+    in property <[DashSysRow]> sysmon-rows;
+
+    // Budget card (today & MTD /api/stats/model-sources).
+    in property <bool> budget-ok: false;
+    in property <string> budget-badge: "官方价估算";
+    in property <string> budget-today: "暂无数据";
+    in property <string> budget-month: "暂无数据";
+    in property <string> budget-forecast: "暂无数据";
+    in property <string> budget-avg: "暂无数据";
+    in property <string> budget-note: "等待本月用量统计…";
+}
+
+component DashBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checkable: false;
+    in property <bool> checked: false;
+    in property <bool> compact: false;
+    callback clicked;
+    function press() { if root.enabled { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: txt.preferred-width + (root.compact ? 14px : 20px);
+    preferred-width: self.min-width;
+    height: root.compact ? 24px : 28px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: root.compact ? 6px : 7px;
+    border-width: 1px;
+    border-color: keys.has-focus || root.checked ? Theme.acc : Theme.hair;
+    background: root.checked ? Theme.acc-soft : root.enabled && tap.has-hover ? Theme.s3 : Theme.s2;
+    opacity: root.enabled ? 1 : 0.5;
+    txt := Text {
+        text: root.text;
+        color: root.checked ? Theme.acc-tx : Theme.tx;
+        font-size: root.compact ? 11px : 12px;
+        font-weight: root.checked ? 600 : 400;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.press(); return accept; }
+            return reject;
+        }
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.press(); } }
+}
+
+component DashChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent: false;
+    height: 22px;
+    min-width: lbl.preferred-width + 14px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: 6px;
+    background: root.accent ? Theme.acc-soft : Theme.s2;
+    border-width: 1px;
+    border-color: Theme.hair;
+    lbl := Text {
+        text: root.text;
+        color: root.accent ? Theme.acc-tx : Theme.tx2;
+        font-size: 11px;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+component HeroCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    // Same proportions as `.zp-burst`: the drawing is 120 units wide, strokes scale with it.
+    property <bool> narrow: root.width < 230px;
+    // 131px = padding, gap and the unit buttons, which must stay whole next to the star.
+    property <length> star: max(48px, min(136px, min(root.width * 0.32, min(root.width - 131px, root.height - 44px))));
+    property <length> unit: root.star / 120;
+    VerticalLayout {
+        padding: 10px;
+        spacing: 4px;
+        HorizontalLayout {
+            spacing: 8px;
+            vertical-stretch: 1;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: 7px; height: 7px; border-radius: 3.5px;
+                            background: DashState.pulse-available ? Theme.ok : Theme.tx2;
+                        }
+                    }
+                    Text { text: root.narrow ? "近 10 分钟速率" : "近 10 分钟生成速率"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: DashState.hero-rate; color: Theme.tx; font-size: root.narrow ? 20px : 25px; font-weight: 800; vertical-alignment: center; overflow: elide; }
+                    Text { text: DashState.hero-unit; color: Theme.tx2; font-size: root.narrow ? 9.5px : 11px; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    DashBtn { text: "tok/s"; label: "速率单位 tok/s"; compact: true; checkable: true; checked: !DashState.hero-per-min; enabled: !DashExtra.editing; clicked => { DashState.toggle-hero-unit(false); } }
+                    DashBtn { text: "tok/min"; label: "速率单位 tok/min"; compact: true; checkable: true; checked: DashState.hero-per-min; enabled: !DashExtra.editing; clicked => { DashState.toggle-hero-unit(true); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+            }
+            if root.width >= 180px: VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    width: root.star; height: root.star; horizontal-stretch: 0; vertical-stretch: 0;
+                    if DashState.hero-burst-old != "": Path {
+                        x: 0px; y: 0px; width: root.star; height: root.star;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120;
+                        commands: DashState.hero-burst-old;
+                        stroke: Theme.tx2; stroke-width: root.unit * 1.1; stroke-line-cap: round; fill: transparent; opacity: 0.55;
+                    }
+                    if DashState.hero-burst-recent != "": Path {
+                        x: 0px; y: 0px; width: root.star; height: root.star;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120;
+                        commands: DashState.hero-burst-recent;
+                        stroke: #d97757; stroke-width: root.unit * 1.6; stroke-line-cap: round; fill: transparent; opacity: 0.9;
+                    }
+                    if DashState.hero-star-path != "": Path {
+                        x: 0px; y: 0px; width: root.star; height: root.star;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120;
+                        commands: DashState.hero-star-path;
+                        stroke: #d97757; stroke-width: root.unit * 6.302; stroke-line-cap: round; fill: transparent;
+                    }
+                    Rectangle {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        width: root.unit * 16.44; height: self.width; border-radius: self.width / 2;
+                        background: #d97757;
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "近 1h " + DashState.hero-hour-tokens + " · " + DashState.hero-hour-reqs + " 次请求"; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+        }
+    }
+}
+
+component QuotaCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    property <bool> compact-rows: root.height <= 190px;
+    VerticalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 9px;
+        spacing: 4px;
+        HorizontalLayout {
+            height: 16px;
+            spacing: 6px;
+            Text { text: "额度监控"; color: Theme.tx2; font-size: 11px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: DashState.quota-updated; color: Theme.tx2; font-size: 10px; vertical-alignment: center; overflow: elide; }
+            Rectangle {
+                width: 18px; height: 16px; border-radius: 8px;
+                background: qref.has-hover ? Theme.s2 : transparent;
+                accessible-role: button;
+                accessible-label: "手动刷新额度";
+                accessible-enabled: !DashExtra.editing;
+                accessible-action-default => { if !DashExtra.editing { DashState.refresh-quota(); } }
+                Text { text: "↻"; color: Theme.tx2; font-size: 11px; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                qref := TouchArea { enabled: !DashExtra.editing; mouse-cursor: pointer; clicked => { DashState.refresh-quota(); } }
+            }
+        }
+        if !DashState.quota-available: Text {
+            text: DashState.quota-loading ? "读取额度缓存中…" : (DashState.quota-error != "" ? DashState.quota-error : "暂无额度缓存数据");
+            color: Theme.tx2; font-size: 11px; wrap: word-wrap;
+        }
+        if DashState.quota-available && DashState.quota-sources.length == 0: Text {
+            text: "当前缓存没有可展示的订阅额度";
+            color: Theme.tx2; font-size: 11px;
+        }
+        if DashState.quota-available && DashState.quota-sources.length > 0: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: root.compact-rows ? 4px : 9px;
+                for src in DashState.quota-sources: HorizontalLayout {
+                    spacing: root.width < 200px ? 6px : 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        width: (src.id == "antigravity" || src.id == "claude" || src.id == "codex") ? 20px : 52px;
+                        horizontal-stretch: 0;
+                        if src.id == "antigravity": Rectangle {
+                            width: 18px; height: 18px; border-radius: 5px; clip: true;
+                            Image { source: @image-url("../../webui/icons/quota-antigravity.png"); width: 18px; height: 18px; }
+                        }
+                        if src.id == "claude": Rectangle {
+                            width: 18px; height: 18px; border-radius: 5px; clip: true;
+                            Image { source: @image-url("../../webui/icons/quota-claude.png"); width: 18px; height: 18px; }
+                        }
+                        if src.id == "codex": Rectangle {
+                            width: 18px; height: 18px; border-radius: 5px; clip: true;
+                            Image { source: @image-url("../../webui/icons/quota-codex.png"); width: 18px; height: 18px; }
+                        }
+                        if src.id != "antigravity" && src.id != "claude" && src.id != "codex": Rectangle {
+                            height: 18px; border-radius: 9px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                            Text { text: src.title; color: Theme.tx2; font-size: 9px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center; overflow: elide; }
+                        }
+                    }
+                    if !src.status-ok: Text {
+                        horizontal-stretch: 1;
+                        text: src.status-text;
+                        color: Theme.tx2; font-size: 10px; vertical-alignment: center; overflow: elide;
+                    }
+                    if src.status-ok: VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        spacing: root.compact-rows ? 1px : 3px;
+                        for win in src.windows: HorizontalLayout {
+                            spacing: root.width < 200px ? 4px : 6px;
+                            Text { text: win.label; width: 16px; color: Theme.tx2; font-size: 10px; vertical-alignment: center; }
+                            VerticalLayout {
+                                horizontal-stretch: 1; alignment: center; min-width: 18px;
+                                Rectangle {
+                                    height: 8px; border-radius: 4px; background: Theme.s3; clip: true;
+                                    Rectangle {
+                                        x: 0px; y: 0px; height: 8px; border-radius: 4px;
+                                        width: max(2px, parent.width * min(1.0, max(0.0, win.pct / 100.0)));
+                                        background: win.level == 2 ? #dc2626 : win.level == 1 ? #d97706 : Theme.ok;
+                                    }
+                                }
+                            }
+                            if root.compact-rows: HorizontalLayout {
+                                width: 90px; spacing: 5px; alignment: end;
+                                Text { text: win.pct-text; color: Theme.tx2; font-size: 10px; font-weight: 700; vertical-alignment: center; }
+                                if win.reset-text != "": Text { text: win.reset-text; color: Theme.tx2; font-size: 9px; vertical-alignment: center; overflow: elide; }
+                            }
+                            if !root.compact-rows: VerticalLayout {
+                                width: 72px; spacing: 1px; alignment: center;
+                                Text { text: win.pct-text; color: Theme.tx2; font-size: 11px; font-weight: 700; horizontal-alignment: right; }
+                                if win.reset-text != "": Text { text: win.reset-text; color: Theme.tx2; font-size: 9px; horizontal-alignment: right; overflow: elide; }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component KpiTokensCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 5px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: "总 Token"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.width >= 130px: DashChip { text: DashState.kpi-win-label; }
+        }
+        Text { text: DashState.kpi-tokens; color: Theme.tx; font-size: root.width < 110px ? 18px : 22px; font-weight: 800; overflow: elide; }
+        Text { text: DashState.kpi-tokens-sub; color: Theme.tx2; font-size: 10.5px; wrap: root.width < 150px ? word-wrap : no-wrap; overflow: elide; }
+    }
+}
+
+component KpiCostCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 5px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: "预估费用"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Rectangle { horizontal-stretch: 1; }
+            if DashState.kpi-cost-badge != "": DashChip { text: DashState.kpi-cost-badge; accent: true; }
+        }
+        Text { text: DashState.kpi-cost; color: Theme.tx; font-size: 22px; font-weight: 800; overflow: elide; }
+        Text { text: DashState.kpi-cost-sub; color: Theme.tx2; font-size: 10.5px; wrap: word-wrap; overflow: elide; }
+    }
+}
+
+component KpiInOutCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.width < 200px ? "输入 / 输出" : "新输入 / 输出"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+            Rectangle { horizontal-stretch: 1; }
+            if DashState.kpi-inout-share != "" && root.width >= 150px: DashChip { text: DashState.kpi-inout-share; }
+        }
+        if root.width >= 150px: Text { text: DashState.kpi-inout; color: Theme.tx; font-size: 16px; font-weight: 800; overflow: elide; }
+        if root.width < 150px: Text { text: DashState.kpi-inout; color: Theme.tx; font-size: 13px; font-weight: 800; wrap: word-wrap; }
+        if root.width >= 150px: Text { text: DashState.kpi-inout-sub; color: Theme.tx2; font-size: 10.5px; overflow: elide; }
+        Rectangle {
+            height: 6px; border-radius: 3px; background: Theme.ok; clip: true;
+            Rectangle {
+                x: 0px; y: 0px; height: 6px;
+                width: parent.width * min(1.0, max(0.0, DashState.kpi-input-ratio));
+                background: Theme.acc;
+            }
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 4px;
+                VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.acc; } }
+                Text { text: "输入"; color: Theme.tx2; font-size: 10px; vertical-alignment: center; }
+            }
+            HorizontalLayout {
+                spacing: 4px;
+                VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: Theme.ok; } }
+                Text { text: "输出"; color: Theme.tx2; font-size: 10px; vertical-alignment: center; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+    }
+}
+
+component KpiHitCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    HorizontalLayout {
+        padding: 10px; spacing: 8px;
+        VerticalLayout {
+            horizontal-stretch: 1; spacing: 4px;
+            HorizontalLayout {
+                spacing: 4px;
+                Text { text: "缓存命中率"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                Rectangle { horizontal-stretch: 1; }
+                if root.width >= 195px: DashChip { text: DashState.kpi-win-label; }
+            }
+            Text { text: DashState.kpi-hit; color: Theme.tx; font-size: root.width < 110px ? 18px : 22px; font-weight: 800; overflow: elide; }
+            Text { text: DashState.kpi-hit-sub; color: Theme.tx2; font-size: 10.5px; wrap: root.width < 150px ? word-wrap : no-wrap; overflow: elide; }
+        }
+        if root.width >= 165px: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px; height: 48px;
+                if DashState.kpi-hit-track-path != "": Path {
+                    x: 0px; y: 0px; width: 48px; height: 48px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 100;
+                    commands: DashState.kpi-hit-track-path;
+                    fill: Theme.s3; stroke: transparent;
+                }
+                if DashState.kpi-hit-arc-path != "": Path {
+                    x: 0px; y: 0px; width: 48px; height: 48px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: 100; viewbox-height: 100;
+                    commands: DashState.kpi-hit-arc-path;
+                    fill: Theme.acc; stroke: transparent;
+                }
+            }
+        }
+    }
+}
+
+component AgentUsageRow inherits Rectangle {
+    in property <DashAgentCard> item;
+    in property <int> idx;
+    height: 26px;
+    border-radius: 6px;
+    HorizontalLayout {
+        padding-left: 6px; padding-right: 6px; spacing: 10px;
+        Text {
+            text: root.item.name;
+            width: 96px;
+            color: Theme.tx;
+            font-size: 12.5px; font-weight: 400;
+            vertical-alignment: center; overflow: elide;
+        }
+        Rectangle {
+            horizontal-stretch: 1; min-width: 14px;
+            VerticalLayout {
+                alignment: center;
+                Rectangle {
+                    height: 10px;
+                    Rectangle {
+                        x: 0px; y: 0px; height: 10px; border-radius: 5px;
+                        width: root.item.available ? max(10px, parent.width * min(1.0, max(0.0, root.item.ratio))) : 8px;
+                        background: !root.item.available ? Theme.s3
+                            : root.item.tag == "CC" ? #c96a4a
+                            : root.item.tag == "CH" ? #c2554f
+                            : root.item.tag == "CD" ? #a9825f
+                            : root.item.tag == "CX" ? #10a37f
+                            : root.item.tag == "GM" || root.item.tag == "AG" ? #4285f4
+                            : root.item.tag == "pi" ? #8d8371
+                            : root.item.tag == "GB" ? #5b8bcf
+                            : root.item.tag == "DS" ? #4d6bfe
+                            : root.item.tag == "ZC" ? #5e6ad2
+                            : root.item.hermes ? #9c6f9c
+                            : #a89a88;
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.item.tokens-text;
+            width: 62px;
+            color: root.item.available ? Theme.tx : Theme.tx2;
+            font-size: 12.5px; font-weight: 700;
+            horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+        }
+    }
+}
+
+component AgentsCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    in property <string> source-count;
+    in property <string> requests;
+    in property <string> tokens;
+    VerticalLayout {
+        padding: 12px; spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "各 Agent 用量"; color: Theme.tx; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: "各卡片独立筛选"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+        }
+        if DashState.agent-rows.length == 0: Text { text: DashState.agent-empty; color: Theme.tx2; font-size: 12px; }
+        if DashState.agent-rows.length > 0: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start; spacing: 6px;
+                for item[idx] in DashState.agent-rows: AgentUsageRow {
+                    item: item; idx: idx;
+                }
+            }
+        }
+    }
+}
+
+component AreaCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "按小时堆叠图"; color: Theme.tx; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+            if DashState.area-note != "": DashChip { text: DashState.area-note; }
+            Rectangle { horizontal-stretch: 1; }
+            ComboBox {
+                width: 126px;
+                enabled: !DashExtra.editing;
+                model: DashState.agent-filter-labels;
+                current-index <=> DashState.area-agent-index;
+                selected => { DashState.pick-area-agent(); }
+            }
+            DashBtn { text: "今日"; label: "查看今日按小时堆叠图"; compact: true; checkable: true; checked: DashState.area-day == 0; enabled: !DashExtra.editing; clicked => { DashState.set-area-day(0); } }
+            DashBtn { text: "昨日"; label: "查看昨日按小时堆叠图"; compact: true; checkable: true; checked: DashState.area-day == 1; enabled: !DashExtra.editing; clicked => { DashState.set-area-day(1); } }
+            DashBtn { text: "Token"; label: "堆叠图 Token 模式"; compact: true; checkable: true; checked: DashState.area-mode == 0; enabled: !DashExtra.editing; clicked => { DashState.set-area-mode(0); } }
+            DashBtn { text: "费用"; label: "堆叠图费用模式"; compact: true; checkable: true; checked: DashState.area-mode == 1; enabled: !DashExtra.editing; clicked => { DashState.set-area-mode(1); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            DashBtn { text: "输入"; label: "切换显示输入层"; compact: true; checkable: true; checked: DashState.area-show-in; enabled: !DashExtra.editing; clicked => { DashState.toggle-area-series(0); } }
+            DashBtn { text: "输出"; label: "切换显示输出层"; compact: true; checkable: true; checked: DashState.area-show-out; enabled: !DashExtra.editing; clicked => { DashState.toggle-area-series(1); } }
+            DashBtn { text: "缓存写入"; label: "切换显示缓存写入层"; compact: true; checkable: true; checked: DashState.area-show-cw; enabled: !DashExtra.editing; clicked => { DashState.toggle-area-series(2); } }
+            DashBtn { text: "缓存读取"; label: "切换显示缓存读取层"; compact: true; checkable: true; checked: DashState.area-show-cr; enabled: !DashExtra.editing; clicked => { DashState.toggle-area-series(3); } }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if DashState.area-status != "": Text { text: DashState.area-status; color: Theme.tx2; font-size: 12px; }
+        if DashState.area-status == "": HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                width: 48px;
+                Text { text: DashState.area-y-top; color: Theme.tx2; font-size: 10px; horizontal-alignment: right; }
+                Rectangle { vertical-stretch: 1; }
+                Text { text: DashState.area-y-mid; color: Theme.tx2; font-size: 10px; horizontal-alignment: right; }
+                Rectangle { vertical-stretch: 1; }
+                Text { text: DashState.area-y-bot; color: Theme.tx2; font-size: 10px; horizontal-alignment: right; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; spacing: 4px;
+                Rectangle {
+                    vertical-stretch: 1; min-height: 64px; border-radius: 6px; background: Theme.s2; clip: true;
+                    // Only read the width once the timer fires: this card is created during layout, so any
+                    // binding evaluated at creation (init, changed, Timer.running) would be a binding loop.
+                    Timer {
+                        interval: 100ms; running: true;
+                        triggered => {
+                            if parent.width / 1px > 50 && parent.height / 1px > 20
+                                && (DashState.area-w != parent.width / 1px || DashState.area-h != parent.height / 1px) {
+                                DashState.area-w = parent.width / 1px;
+                                DashState.area-h = parent.height / 1px;
+                                DashState.plot-resized();
+                            }
+                        }
+                    }
+                    if DashState.area-grid-path != "": Path {
+                        x: -0.5px; y: -0.5px; width: parent.width + 1px; height: parent.height + 1px;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.area-w; viewbox-height: DashState.area-h;
+                        commands: DashState.area-grid-path;
+                        stroke: Theme.hair; stroke-width: 1px; fill: transparent;
+                    }
+                    if DashState.area-layer-0 != "": Path {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.area-w; viewbox-height: DashState.area-h;
+                        commands: DashState.area-layer-0;
+                        fill: Theme.acc; stroke: transparent; opacity: 0.82;
+                    }
+                    if DashState.area-layer-1 != "": Path {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.area-w; viewbox-height: DashState.area-h;
+                        commands: DashState.area-layer-1;
+                        fill: Theme.ok; stroke: transparent; opacity: 0.78;
+                    }
+                    if DashState.area-layer-2 != "": Path {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.area-w; viewbox-height: DashState.area-h;
+                        commands: DashState.area-layer-2;
+                        fill: Theme.acc; stroke: transparent; opacity: 0.40;
+                    }
+                    if DashState.area-layer-3 != "": Path {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.area-w; viewbox-height: DashState.area-h;
+                        commands: DashState.area-layer-3;
+                        fill: Theme.tx2; stroke: transparent; opacity: 0.45;
+                    }
+                    if DashExtra.area-tip-show && !DashExtra.editing: Rectangle {
+                        x: max(0px, min(parent.width - 1px, DashExtra.area-tip-x * 1px));
+                        y: 0px; width: 1px; height: parent.height;
+                        background: Theme.acc; opacity: 0.75;
+                    }
+                    TouchArea {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        enabled: !DashExtra.editing;
+                        pointer-event(ev) => {
+                            if ev.kind == PointerEventKind.move && self.has-hover {
+                                DashExtra.hover-area(self.mouse-x / 1px, self.width / 1px);
+                            }
+                        }
+                        changed has-hover => {
+                            if self.has-hover {
+                                DashExtra.hover-area(self.mouse-x / 1px, self.width / 1px);
+                            } else {
+                                DashExtra.leave-area();
+                            }
+                        }
+                    }
+                }
+                axis := Rectangle {
+                    height: 14px;
+                    for lbl[i] in DashState.area-x-labels: Text {
+                        x: max(0px, min(axis.width - self.width, axis.width * min(1.0, i * 4 / 23) - self.width / 2));
+                        text: lbl; color: Theme.tx2; font-size: 10px;
+                    }
+                }
+            }
+        }
+    }
+    if DashExtra.area-tip-show && !DashExtra.editing: DashTipBox {
+        anchor-x: DashExtra.area-tip-x + 68;
+        anchor-y: 78;
+        parent-w: root.width;
+        parent-h: root.height;
+        title: DashExtra.area-tip-title;
+        body: DashExtra.area-tip-body;
+    }
+}
+
+component RateVtCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "请求速率"; color: Theme.tx; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+            DashChip { text: "v-t 图"; accent: true; }
+            Rectangle { horizontal-stretch: 1; }
+            DashBtn { text: "1h"; label: "速率范围 1 小时"; compact: true; checkable: true; checked: DashState.vt-range == 60; enabled: !DashExtra.editing; clicked => { DashState.set-vt-range(60); } }
+            DashBtn { text: "3h"; label: "速率范围 3 小时"; compact: true; checkable: true; checked: DashState.vt-range == 180; enabled: !DashExtra.editing; clicked => { DashState.set-vt-range(180); } }
+            DashBtn { text: "6h"; label: "速率范围 6 小时"; compact: true; checkable: true; checked: DashState.vt-range == 360; enabled: !DashExtra.editing; clicked => { DashState.set-vt-range(360); } }
+            DashBtn { text: "12h"; label: "速率范围 12 小时"; compact: true; checkable: true; checked: DashState.vt-range == 720; enabled: !DashExtra.editing; clicked => { DashState.set-vt-range(720); } }
+            DashBtn { text: "24h"; label: "速率范围 24 小时"; compact: true; checkable: true; checked: DashState.vt-range == 1440; enabled: !DashExtra.editing; clicked => { DashState.set-vt-range(1440); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            DashBtn { text: "生成 v(t)"; label: "纯文本生成速率"; compact: true; checkable: true; checked: DashState.vt-mode == 0; enabled: !DashExtra.editing; clicked => { DashState.set-vt-mode(0); } }
+            DashBtn { text: "请求 v(t)"; label: "请求频次速率"; compact: true; checkable: true; checked: DashState.vt-mode == 1; enabled: !DashExtra.editing; clicked => { DashState.set-vt-mode(1); } }
+            DashBtn { text: "吞吐 v(t)"; label: "全口径吞吐速率"; compact: true; checkable: true; checked: DashState.vt-mode == 2; enabled: !DashExtra.editing; clicked => { DashState.set-vt-mode(2); } }
+            Rectangle { horizontal-stretch: 1; }
+            ComboBox {
+                width: 168px;
+                enabled: !DashExtra.editing;
+                model: DashState.vt-models;
+                current-index <=> DashState.vt-model-index;
+                selected => { DashState.pick-vt-model(); }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            DashChip { text: DashState.vt-peak; }
+            DashChip { text: DashState.vt-avg; }
+            DashChip { text: DashState.vt-now; }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        Text { text: DashState.vt-subtitle; color: Theme.tx2; font-size: 11px; overflow: elide; }
+        if DashState.vt-status != "": Text { text: DashState.vt-status; color: Theme.tx2; font-size: 12px; }
+        if DashState.vt-status == "": HorizontalLayout {
+            spacing: 6px;
+            VerticalLayout {
+                width: 46px;
+                Text { text: DashState.vt-y-top; color: Theme.tx2; font-size: 10px; horizontal-alignment: right; }
+                Rectangle { vertical-stretch: 1; }
+                Text { text: DashState.vt-y-mid; color: Theme.tx2; font-size: 10px; horizontal-alignment: right; }
+                Rectangle { vertical-stretch: 1; }
+                Text { text: DashState.vt-y-bot; color: Theme.tx2; font-size: 10px; horizontal-alignment: right; }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; spacing: 4px;
+                Rectangle {
+                    vertical-stretch: 1; min-height: 64px; border-radius: 6px; background: Theme.s2; clip: true;
+                    // Only read the width once the timer fires: this card is created during layout, so any
+                    // binding evaluated at creation (init, changed, Timer.running) would be a binding loop.
+                    Timer {
+                        interval: 100ms; running: true;
+                        triggered => {
+                            if parent.width / 1px > 50 && parent.height / 1px > 20
+                                && (DashState.vt-w != parent.width / 1px || DashState.vt-h != parent.height / 1px) {
+                                DashState.vt-w = parent.width / 1px;
+                                DashState.vt-h = parent.height / 1px;
+                                DashState.plot-resized();
+                            }
+                        }
+                    }
+                    // A stroked Path is shrunk by its stroke width before it is fitted; the extra size undoes that, so the
+                    // line, its fill and the hover marker share one scale (the other charts do the same).
+                    if DashState.vt-grid-path != "": Path {
+                        x: -0.5px; y: -0.5px; width: parent.width + 1px; height: parent.height + 1px;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.vt-w; viewbox-height: DashState.vt-h;
+                        commands: DashState.vt-grid-path;
+                        stroke: Theme.hair; stroke-width: 1px; fill: transparent;
+                    }
+                    if DashState.vt-area-path != "": Path {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.vt-w; viewbox-height: DashState.vt-h;
+                        commands: DashState.vt-area-path;
+                        fill: Theme.acc-soft; stroke: transparent;
+                    }
+                    if DashState.vt-line-path != "": Path {
+                        x: -1px; y: -1px; width: parent.width + 2px; height: parent.height + 2px;
+                        viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.vt-w; viewbox-height: DashState.vt-h;
+                        commands: DashState.vt-line-path;
+                        fill: transparent; stroke: Theme.acc; stroke-width: 2px;
+                    }
+                    if DashExtra.vt-tip-show && !DashExtra.editing: Rectangle {
+                        x: max(0px, min(parent.width - 1px, DashExtra.vt-tip-x * 1px));
+                        y: 0px; width: 1px; height: parent.height;
+                        background: Theme.acc; opacity: 0.75;
+                    }
+                    TouchArea {
+                        x: 0px; y: 0px; width: parent.width; height: parent.height;
+                        enabled: !DashExtra.editing;
+                        pointer-event(ev) => {
+                            if ev.kind == PointerEventKind.move && self.has-hover {
+                                DashExtra.hover-vt(self.mouse-x / 1px, self.width / 1px);
+                            }
+                        }
+                        changed has-hover => {
+                            if self.has-hover {
+                                DashExtra.hover-vt(self.mouse-x / 1px, self.width / 1px);
+                            } else {
+                                DashExtra.leave-vt();
+                            }
+                        }
+                    }
+                }
+                axis := Rectangle {
+                    height: 14px;
+                    for lbl[i] in DashState.vt-x-labels: Text {
+                        x: max(0px, min(axis.width - self.width, axis.width * (i / max(1, DashState.vt-x-labels.length - 1)) - self.width / 2));
+                        text: lbl; color: Theme.tx2; font-size: 10px;
+                    }
+                }
+            }
+        }
+    }
+    if DashExtra.vt-tip-show && !DashExtra.editing: DashTipBox {
+        anchor-x: DashExtra.vt-tip-x + 66;
+        anchor-y: 96;
+        parent-w: root.width;
+        parent-h: root.height;
+        title: DashExtra.vt-tip-title;
+        body: DashExtra.vt-tip-body;
+    }
+}
+
+component ModelsDonut inherits Rectangle {
+    width: 112px; height: 112px;
+    if DashState.model-donut-0 != "": Path { x: 0px; y: 0px; width: 112px; height: 112px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120; commands: DashState.model-donut-0; fill: Theme.acc; stroke: transparent; opacity: 0.92; }
+    if DashState.model-donut-1 != "": Path { x: 0px; y: 0px; width: 112px; height: 112px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120; commands: DashState.model-donut-1; fill: Theme.ok; stroke: transparent; opacity: 0.88; }
+    if DashState.model-donut-2 != "": Path { x: 0px; y: 0px; width: 112px; height: 112px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120; commands: DashState.model-donut-2; fill: Theme.ok; stroke: transparent; opacity: 0.42; }
+    if DashState.model-donut-3 != "": Path { x: 0px; y: 0px; width: 112px; height: 112px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120; commands: DashState.model-donut-3; fill: Theme.tx2; stroke: transparent; opacity: 0.65; }
+    if DashState.model-donut-4 != "": Path { x: 0px; y: 0px; width: 112px; height: 112px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120; commands: DashState.model-donut-4; fill: Theme.acc; stroke: transparent; opacity: 0.48; }
+    if DashState.model-donut-5 != "": Path { x: 0px; y: 0px; width: 112px; height: 112px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 120; viewbox-height: 120; commands: DashState.model-donut-5; fill: Theme.tx2; stroke: transparent; opacity: 0.30; }
+    VerticalLayout {
+        alignment: center; spacing: 1px;
+        Text { text: DashState.models-total-text; color: Theme.tx; font-size: 13px; font-weight: 800; horizontal-alignment: center; overflow: elide; }
+        Text { text: "总用量"; color: Theme.tx2; font-size: 10px; horizontal-alignment: center; }
+    }
+}
+
+component ModelsLegend inherits VerticalLayout {
+    spacing: 6px; alignment: start;
+    for item in DashState.model-legend: HorizontalLayout {
+        spacing: 5px;
+        VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 8px; height: 8px; border-radius: 4px;
+                background: item.color-idx == 0 ? Theme.acc : item.color-idx == 1 ? Theme.ok : item.color-idx == 2 ? Theme.ok : item.color-idx == 3 ? Theme.tx2 : item.color-idx == 4 ? Theme.acc : Theme.tx2;
+                opacity: item.color-idx == 2 ? 0.42 : item.color-idx == 4 ? 0.5 : item.color-idx >= 5 ? 0.32 : 0.92;
+            }
+        }
+        Text { text: item.name; color: Theme.tx; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
+        Text { text: item.share-text; color: Theme.tx2; font-size: 11px; }
+    }
+}
+
+component ModelsTable inherits VerticalLayout {
+    in property <bool> narrow: false;
+    horizontal-stretch: 1; min-width: 0px; spacing: 4px;
+    Rectangle {
+        height: 24px; border-radius: 5px; background: Theme.s2;
+        HorizontalLayout {
+            padding-left: 8px; padding-right: 8px; spacing: 5px;
+            Text { text: "#"; width: 22px; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+            Text { text: "模型"; horizontal-stretch: 1; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+            if !root.narrow: Text { text: "请求/会话"; width: 56px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: "总 Token"; width: 58px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: "命中率"; width: 44px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+            Text { text: "份额"; width: 42px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+        }
+    }
+    ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start; spacing: 3px;
+            for m in DashState.model-rows: Rectangle {
+                height: root.narrow ? 38px : 28px; border-radius: 5px; background: Theme.s2;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 5px;
+                    Text { text: "#" + m.rank; width: 22px; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                    VerticalLayout {
+                        horizontal-stretch: 1; alignment: center; spacing: 1px;
+                        Text { text: m.name; color: Theme.tx; font-size: 12px; font-weight: 600; overflow: elide; }
+                        if root.narrow: Text { text: "请求/会话 " + m.req-text; color: Theme.tx2; font-size: 10px; overflow: elide; }
+                    }
+                    if !root.narrow: Text { text: m.req-text; width: 56px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+                    Text { text: m.tok-text; width: 58px; color: Theme.tx; font-size: 12px; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: m.hit-text; width: 44px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: m.share-text; width: 42px; color: Theme.acc-tx; font-size: 11px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+                }
+            }
+        }
+    }
+}
+
+component ModelsCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    // Side by side needs 140px of legend plus a five column table.
+    property <bool> narrow: root.width < 520px;
+    VerticalLayout {
+        padding: 10px; spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Text { text: "模型占比"; color: Theme.tx; font-size: 15px; font-weight: 700; vertical-alignment: center; }
+            if DashState.models-count-text != "": DashChip { text: DashState.models-count-text; }
+            Rectangle { horizontal-stretch: 1; }
+            ComboBox {
+                width: root.narrow ? 112px : 168px;
+                enabled: !DashExtra.editing;
+                model: DashState.model-source-labels;
+                current-index <=> DashState.model-source-index;
+                selected => { DashState.pick-model-source(); }
+            }
+            if DashState.models-total-count > 10: DashBtn {
+                text: DashState.models-expanded ? "收起" : (root.narrow ? "全部 (" : "展开全部 (") + DashState.models-total-count + ")";
+                label: DashState.models-expanded ? "收起模型列表" : "展开全部模型";
+                compact: true; enabled: !DashExtra.editing;
+                clicked => { DashState.toggle-models-expanded(); }
+            }
+        }
+        if DashState.models-notice != "": Text { text: DashState.models-notice; color: Theme.tx2; font-size: 11px; wrap: word-wrap; }
+        if DashState.models-status != "": Text { text: DashState.models-status; color: Theme.tx2; font-size: 12px; }
+        if DashState.models-status == "" && !root.narrow: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 12px;
+            VerticalLayout {
+                width: 140px; spacing: 6px; alignment: start; horizontal-stretch: 0;
+                HorizontalLayout { alignment: center; ModelsDonut {} }
+                ModelsLegend {}
+            }
+            ModelsTable {}
+        }
+        if DashState.models-status == "" && root.narrow: VerticalLayout {
+            vertical-stretch: 1;
+            spacing: 8px;
+            HorizontalLayout {
+                spacing: 12px; vertical-stretch: 0;
+                VerticalLayout { alignment: start; ModelsDonut {} }
+                ModelsLegend { horizontal-stretch: 1; }
+            }
+            ModelsTable { narrow: true; vertical-stretch: 1; }
+        }
+    }
+}
+
+component HeatmapCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "Token 消耗热力图"; color: Theme.tx; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            DashChip { text: DashState.hm-peak; }
+            DashChip { text: DashState.hm-streak; }
+            Rectangle { horizontal-stretch: 1; }
+            DashBtn { text: "90天"; label: "热力图近 90 天"; compact: true; checkable: true; checked: DashState.hm-days == 90; enabled: !DashExtra.editing; clicked => { DashState.set-hm-days(90); } }
+            DashBtn { text: "180天"; label: "热力图近 180 天"; compact: true; checkable: true; checked: DashState.hm-days == 180; enabled: !DashExtra.editing; clicked => { DashState.set-hm-days(180); } }
+            DashBtn { text: "365天"; label: "热力图近 365 天"; compact: true; checkable: true; checked: DashState.hm-days == 365; enabled: !DashExtra.editing; clicked => { DashState.set-hm-days(365); } }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: DashState.hm-sub; color: Theme.tx2; font-size: 11.5px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            DashBtn { text: "总量"; label: "热力图总量口径"; compact: true; checkable: true; checked: DashState.hm-metric == 0; enabled: !DashExtra.editing; clicked => { DashState.set-hm-metric(0); } }
+            DashBtn { text: "输入+输出"; label: "热力图输入加输出口径"; compact: true; checkable: true; checked: DashState.hm-metric == 1; enabled: !DashExtra.editing; clicked => { DashState.set-hm-metric(1); } }
+            DashBtn { text: "生成"; label: "热力图纯输出口径"; compact: true; checkable: true; checked: DashState.hm-metric == 2; enabled: !DashExtra.editing; clicked => { DashState.set-hm-metric(2); } }
+            DashBtn { text: "请求"; label: "热力图请求数口径"; compact: true; checkable: true; checked: DashState.hm-metric == 3; enabled: !DashExtra.editing; clicked => { DashState.set-hm-metric(3); } }
+        }
+        if DashState.hm-available: HorizontalLayout {
+            vertical-stretch: 1;
+            spacing: 6px;
+            VerticalLayout {
+                width: 14px;
+                Text { text: "一"; color: Theme.tx2; font-size: 9px; horizontal-alignment: center; vertical-stretch: 1; }
+                Text { text: ""; vertical-stretch: 1; }
+                Text { text: "三"; color: Theme.tx2; font-size: 9px; horizontal-alignment: center; vertical-stretch: 1; }
+                Text { text: ""; vertical-stretch: 1; }
+                Text { text: "五"; color: Theme.tx2; font-size: 9px; horizontal-alignment: center; vertical-stretch: 1; }
+                Text { text: ""; vertical-stretch: 1; }
+                Text { text: "日"; color: Theme.tx2; font-size: 9px; horizontal-alignment: center; vertical-stretch: 1; }
+            }
+            Rectangle {
+                horizontal-stretch: 1; vertical-stretch: 1; min-height: 70px; border-radius: 6px; background: Theme.s2; clip: true;
+                // Only read the width once the timer fires: this card is created during layout, so any
+                // binding evaluated at creation (init, changed, Timer.running) would be a binding loop.
+                Timer {
+                    interval: 100ms; running: true;
+                    triggered => {
+                        if parent.width / 1px - 8 > 50 && parent.height / 1px - 8 > 32
+                            && (DashState.hm-w != parent.width / 1px - 8 || DashState.hm-h != parent.height / 1px - 8)
+                        {
+                            DashState.hm-w = parent.width / 1px - 8;
+                            DashState.hm-h = parent.height / 1px - 8;
+                            DashState.plot-resized();
+                        }
+                    }
+                }
+                if DashState.hm-lv0 != "": Path {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.hm-w; viewbox-height: DashState.hm-h;
+                    commands: DashState.hm-lv0; fill: Theme.s3; stroke: transparent; opacity: 0.75;
+                }
+                if DashState.hm-lv1 != "": Path {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.hm-w; viewbox-height: DashState.hm-h;
+                    commands: DashState.hm-lv1; fill: Theme.acc; stroke: transparent; opacity: 0.28;
+                }
+                if DashState.hm-lv2 != "": Path {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.hm-w; viewbox-height: DashState.hm-h;
+                    commands: DashState.hm-lv2; fill: Theme.acc; stroke: transparent; opacity: 0.50;
+                }
+                if DashState.hm-lv3 != "": Path {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.hm-w; viewbox-height: DashState.hm-h;
+                    commands: DashState.hm-lv3; fill: Theme.acc; stroke: transparent; opacity: 0.74;
+                }
+                if DashState.hm-lv4 != "": Path {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                    viewbox-x: 0; viewbox-y: 0; viewbox-width: DashState.hm-w; viewbox-height: DashState.hm-h;
+                    commands: DashState.hm-lv4; fill: Theme.acc; stroke: transparent; opacity: 1.0;
+                }
+                if DashExtra.hm-tip-show && !DashExtra.editing: Rectangle {
+                    x: 4px + max(0px, min(parent.width - 14px, DashExtra.hm-tip-x * 1px - 3px));
+                    y: 4px + max(0px, min(parent.height - 14px, DashExtra.hm-tip-y * 1px - 3px));
+                    width: 6px; height: 6px; border-radius: 3px;
+                    background: Theme.tx;
+                }
+                TouchArea {
+                    x: 4px; y: 4px; width: parent.width - 8px; height: parent.height - 8px;
+                    enabled: !DashExtra.editing;
+                    pointer-event(ev) => {
+                        if ev.kind == PointerEventKind.move && self.has-hover {
+                            DashExtra.hover-hm(self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px);
+                        }
+                    }
+                    changed has-hover => {
+                        if self.has-hover {
+                            DashExtra.hover-hm(self.mouse-x / 1px, self.mouse-y / 1px, self.width / 1px, self.height / 1px);
+                        } else {
+                            DashExtra.leave-hm();
+                        }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: DashState.hm-note; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide; }
+            Text { text: "少"; color: Theme.tx2; font-size: 10px; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 2px; background: Theme.s3; } }
+            VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 2px; background: Theme.acc; opacity: 0.28; } }
+            VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 2px; background: Theme.acc; opacity: 0.50; } }
+            VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 2px; background: Theme.acc; opacity: 0.74; } }
+            VerticalLayout { alignment: center; Rectangle { width: 10px; height: 10px; border-radius: 2px; background: Theme.acc; } }
+            Text { text: "多"; color: Theme.tx2; font-size: 10px; vertical-alignment: center; }
+        }
+    }
+    if DashExtra.hm-tip-show && !DashExtra.editing: DashTipBox {
+        anchor-x: DashExtra.hm-tip-x + 36;
+        anchor-y: DashExtra.hm-tip-y + 52;
+        parent-w: root.width;
+        parent-h: root.height;
+        box-max-w: 236px;
+        title: DashExtra.hm-tip-title;
+        body: DashExtra.hm-tip-body;
+    }
+}
+
+component InsightCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    property <bool> narrow: self.width < 700px;
+    VerticalLayout {
+        padding: 12px; spacing: 10px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "使用概览"; color: Theme.tx; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            DashChip { text: DashState.ins-range; }
+            if DashState.ins-peak != "": DashChip { text: DashState.ins-peak; accent: true; }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: DashState.ins-status; color: Theme.tx2; font-size: 11.5px; vertical-alignment: center; overflow: elide; }
+        }
+        Rectangle {
+            height: 126px;
+            for tile[i] in DashState.ins-tiles: VerticalLayout {
+                x: mod(i, 4) * parent.width / 4; y: floor(i / 4) * 66px; width: parent.width / 4 - 10px; height: 60px;
+                alignment: center; spacing: 2px;
+                Text { text: tile.label; color: Theme.tx2; font-size: 11px; overflow: elide; }
+                Text { text: tile.value; color: Theme.tx; font-size: root.narrow ? 15px : 18px; font-weight: 800; overflow: elide; }
+                Text { text: tile.sub; color: Theme.tx2; font-size: 10.5px; overflow: elide; }
+            }
+        }
+        VerticalLayout {
+            vertical-stretch: 1; spacing: 3px;
+            plot := Rectangle {
+                vertical-stretch: 1; min-height: 26px;
+                for bar[h] in DashState.ins-hours: Rectangle {
+                    x: h * plot.width / 24 + 1.5px; width: plot.width / 24 - 3px; y: 0px; height: plot.height;
+                    Rectangle {
+                        y: parent.height - self.height; height: max(2px, parent.height * bar.part);
+                        border-radius: 2px; background: bar.top ? Theme.acc : Theme.s3;
+                    }
+                    over := TouchArea { }
+                    if over.has-hover: Rectangle {
+                        x: h > 18 ? parent.width - self.width : 0px; y: 0px; width: tip.preferred-width + 12px; height: 20px; border-radius: 5px; background: Theme.tx;
+                        tip := Text { text: bar.hint; color: Theme.bg; font-size: 11px; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                    }
+                }
+            }
+            HorizontalLayout {
+                for t in ["0 时", "6 时", "12 时", "18 时"]: Text { text: t; color: Theme.tx2; font-size: 10px; horizontal-stretch: 1; preferred-width: 0px; }
+            }
+        }
+    }
+}
+
+component RanksCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 12px; spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "用量排行"; color: Theme.tx; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            for name[i] in ["会话", "项目", "工具", "技能", "推理强度"]: DashBtn {
+                text: name; label: "用量排行：" + name; compact: true; checkable: true; checked: DashState.rank-tab == i; enabled: !DashExtra.editing;
+                clicked => { DashState.set-rank-tab(i); }
+            }
+        }
+        if DashState.rank-rows.length == 0: Text { text: DashState.ins-status != "" ? DashState.ins-status : "这段时间没有记录"; color: Theme.tx2; font-size: 12px; }
+        if DashState.rank-rows.length > 0: ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start; spacing: 4px; padding-right: 10px;
+                for row in DashState.rank-rows: Rectangle {
+                    height: 42px; border-radius: 7px; background: Theme.s2; clip: true;
+                    Rectangle { x: 0px; y: 0px; width: parent.width * row.share; height: parent.height; border-radius: 7px; background: Theme.acc; opacity: 0.13; }
+                    HorizontalLayout {
+                        padding-left: 10px; padding-right: 10px; spacing: 10px;
+                        Text { text: row.index; width: 20px; color: Theme.tx2; font-size: 11.5px; font-weight: 700; vertical-alignment: center; }
+                        VerticalLayout {
+                            horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 1px;
+                            Text { text: row.name; color: Theme.tx; font-size: 12.5px; font-weight: 600; overflow: elide; }
+                            Text { text: row.sub; color: Theme.tx2; font-size: 10.5px; overflow: elide; }
+                        }
+                        if row.extra != "": Text { text: row.extra; color: Theme.tx2; font-size: 11.5px; vertical-alignment: center; }
+                        Text { text: row.value; min-width: 62px; color: Theme.tx; font-size: 12.5px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component StreamCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "请求流"; color: Theme.tx; font-size: 14px; font-weight: 700; vertical-alignment: center; }
+            DashChip { text: DashState.stream-meta; }
+            Rectangle { horizontal-stretch: 1; }
+            ComboBox {
+                width: 136px;
+                enabled: !DashExtra.editing;
+                model: DashState.agent-filter-labels;
+                current-index <=> DashState.stream-agent-index;
+                selected => { DashState.pick-stream-agent(); }
+            }
+            if DashState.stream-total-count > 12: DashBtn {
+                text: DashState.stream-expanded ? "收起" : "展开全部 (" + DashState.stream-total-count + ")";
+                label: DashState.stream-expanded ? "收起请求流" : "展开全部请求流";
+                compact: true; enabled: !DashExtra.editing;
+                clicked => { DashState.toggle-stream-expanded(); }
+            }
+        }
+        if DashState.stream-rows.length == 0: Text { text: DashState.stream-empty; color: Theme.tx2; font-size: 12px; }
+        if DashState.stream-rows.length > 0: VerticalLayout {
+            vertical-stretch: 1; spacing: 3px;
+            Rectangle {
+                height: 24px; border-radius: 5px; background: Theme.s2;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 5px;
+                    Text { text: "时间"; width: 54px; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                    Text { text: "工具"; width: 62px; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                    Text { text: "模型"; horizontal-stretch: 1; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                    Text { text: "Token"; width: 54px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: "费用"; width: 50px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                    Text { text: "状态"; width: 38px; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                    Text { text: "耗时"; width: 38px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                }
+            }
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start; spacing: 3px;
+                    for row in DashState.stream-rows: Rectangle {
+                        height: 26px; border-radius: 5px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 8px; padding-right: 8px; spacing: 5px;
+                            Text { text: row.time; width: 54px; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                            Text { text: row.app; width: 62px; color: Theme.tx; font-size: 11px; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.model; horizontal-stretch: 1; color: Theme.tx; font-size: 12px; vertical-alignment: center; overflow: elide; }
+                            Text { text: row.tokens; width: 54px; color: Theme.tx; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: row.cost; width: 50px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                            Text { text: row.status; width: 38px; color: row.ok ? Theme.ok : Theme.acc-tx; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                            Text { text: row.latency; width: 38px; color: Theme.tx2; font-size: 11px; horizontal-alignment: right; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+component ClockCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 4px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: "时钟"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            DashBtn { text: DashState.clock-tz-label; label: "切换时钟时区"; compact: true; enabled: !DashExtra.editing; clicked => { DashState.cycle-clock-tz(); } }
+            if root.width >= 195px: DashChip { text: DashState.clock-week; }
+        }
+        Text { text: DashState.clock-time; color: Theme.tx; font-size: root.width < 120px ? 16px : 22px; font-weight: 800; overflow: elide; }
+        Text { text: DashState.clock-date + (root.width < 195px ? " · " + DashState.clock-week : ""); color: Theme.tx2; font-size: 10.5px; wrap: root.width < 150px ? word-wrap : no-wrap; overflow: elide; }
+    }
+}
+
+component WeatherCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 5px;
+        HorizontalLayout {
+            spacing: root.width < 170px ? 3px : 6px;
+            Text { text: "天气"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+            if DashState.weather-city != "": DashChip { text: DashState.weather-city; }
+            Rectangle { horizontal-stretch: 1; }
+            if DashState.weather-city != "": DashBtn { text: "刷新"; label: "刷新天气"; compact: true; enabled: !DashExtra.editing; clicked => { DashState.refresh-weather(); } }
+        }
+        if !DashState.weather-ok: Text { text: DashState.weather-empty; color: Theme.tx2; font-size: 11.5px; wrap: word-wrap; }
+        if DashState.weather-ok: HorizontalLayout {
+            vertical-stretch: 1; spacing: 8px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: DashState.weather-temp; color: Theme.tx; font-size: 22px; font-weight: 800; vertical-alignment: center; }
+                VerticalLayout {
+                    horizontal-stretch: 1; spacing: 2px; alignment: center;
+                    Text { text: DashState.weather-text; color: Theme.tx; font-size: 12px; font-weight: 600; overflow: elide; }
+                    Text { text: DashState.weather-meta; color: Theme.tx2; font-size: 10px; overflow: elide; }
+                }
+            }
+            if DashState.weather-days.length > 0 && root.width >= 300px: HorizontalLayout {
+                spacing: 4px;
+                for d in DashState.weather-days: Rectangle {
+                    horizontal-stretch: 1; min-width: 44px; border-radius: 6px; background: Theme.s2;
+                    VerticalLayout {
+                        padding: 4px; spacing: 1px; alignment: center;
+                        Text { text: d.label; color: Theme.tx2; font-size: 9.5px; horizontal-alignment: center; overflow: elide; }
+                        Text { text: d.cond; color: Theme.tx; font-size: 9.5px; horizontal-alignment: center; overflow: elide; }
+                        Text { text: d.hi + "/" + d.lo; color: Theme.acc-tx; font-size: 9.5px; font-weight: 700; horizontal-alignment: center; overflow: elide; }
+                    }
+                }
+            }
+        }
+        if DashState.weather-ok && root.width < 300px && DashState.weather-days.length > 1: HorizontalLayout {
+            spacing: 8px;
+            for d[i] in DashState.weather-days: Rectangle {
+                horizontal-stretch: 1;
+                visible: i > 0 && (i < 3 || root.width >= 200px);
+                width: self.visible ? (root.width - 36px) / (root.width >= 200px ? 3 : 2) : 0px;
+                VerticalLayout {
+                    Text { text: d.label + " " + d.cond; color: Theme.tx2; font-size: 9.5px; overflow: elide; }
+                    Text { text: d.hi + "/" + d.lo; color: Theme.acc-tx; font-size: 9.5px; font-weight: 700; overflow: elide; }
+                }
+            }
+        }
+    }
+}
+
+component SysmonCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 5px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: "系统监控"; min-width: 48px; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+            Rectangle { horizontal-stretch: 1; }
+            if root.width >= 200px: DashChip { text: DashState.sysmon-uptime; }
+            if root.width >= 130px && root.width < 200px: Text { text: DashState.sysmon-uptime; color: Theme.tx2; font-size: 10px; vertical-alignment: center; overflow: elide; }
+        }
+        if !DashState.sysmon-ok: Text { text: DashState.sysmon-error; color: Theme.tx2; font-size: 11px; wrap: word-wrap; }
+        for row in DashState.sysmon-rows: HorizontalLayout {
+            spacing: root.width < 130px ? 3px : 5px;
+            Text { text: row.label; width: root.width < 130px ? 23px : 32px; color: Theme.tx2; font-size: 10.5px; vertical-alignment: center; overflow: elide; }
+            if !row.is-net: VerticalLayout {
+                horizontal-stretch: 1; alignment: center;
+                Rectangle {
+                    height: 5px; border-radius: 2.5px; background: Theme.s3;
+                    Rectangle {
+                        x: 0px; y: 0px; height: 5px; border-radius: 2.5px;
+                        width: parent.width * min(1.0, max(0.02, row.pct / 100.0));
+                        background: row.level == 2 ? Theme.tx : row.level == 1 ? Theme.acc : Theme.ok;
+                    }
+                }
+            }
+            if !row.is-net: Text { text: row.value-text; width: root.width < 130px ? 30px : 36px; color: Theme.tx; font-size: 10.5px; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; }
+            if row.is-net: Text { text: row.value-text; horizontal-stretch: 1; color: Theme.tx; font-size: 10.5px; horizontal-alignment: right; vertical-alignment: center; overflow: elide; }
+        }
+    }
+}
+
+component BudgetCard inherits Rectangle {
+    border-radius: 12px; border-width: 1px; border-color: Theme.hair; background: Theme.s1; min-width: 0px; clip: true;
+    VerticalLayout {
+        padding: 10px; spacing: 5px;
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: "预算"; color: Theme.tx2; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+            if DashPrefsState.budget-over: DashChip { text: "超支"; accent: true; }
+            Rectangle { horizontal-stretch: 1; }
+            DashChip { text: DashState.budget-badge; accent: true; }
+        }
+        HorizontalLayout {
+            spacing: 5px;
+            DashBtn {
+                text: DashPrefsState.budget-has ? "修改预算" : "设置预算";
+                label: DashPrefsState.budget-has ? "修改月度预算" : "设置月度预算";
+                compact: true; checkable: true; checked: DashPrefsState.budget-open; enabled: !DashExtra.editing;
+                clicked => { DashPrefsState.toggle-budget-open(); }
+            }
+            DashBtn {
+                text: root.width < 142px ? "单价" : "模型单价";
+                label: "编辑模型单价";
+                compact: true; checkable: true; checked: DashPrefsState.pricing-open; enabled: !DashExtra.editing;
+                clicked => { DashPrefsState.toggle-pricing-open(); }
+            }
+            Rectangle { horizontal-stretch: 1; }
+        }
+        if DashPrefsState.budget-open && !DashExtra.editing: DashBudgetEditor {}
+        HorizontalLayout {
+            spacing: 8px;
+            if root.width >= 200px: Rectangle {
+                width: 78px; height: 64px; border-radius: 8px; background: Theme.s2; border-width: 1px; border-color: DashPrefsState.budget-over ? Theme.acc : Theme.hair;
+                VerticalLayout {
+                    alignment: center; spacing: 2px; padding: 4px;
+                    Text { text: DashState.budget-today; color: Theme.tx; font-size: 14px; font-weight: 800; horizontal-alignment: center; overflow: elide; }
+                    Text { text: DashPrefsState.budget-pct-text != "" ? DashPrefsState.budget-pct-text : "今日花费"; color: DashPrefsState.budget-over ? Theme.acc-tx : Theme.tx2; font-size: 9.5px; horizontal-alignment: center; overflow: elide; }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1; spacing: 3px; alignment: center;
+                if root.width < 200px && DashPrefsState.budget-pct-text != "": Text { text: DashPrefsState.budget-pct-text; color: DashPrefsState.budget-over ? Theme.acc-tx : Theme.tx2; font-size: 11px; overflow: elide; }
+                HorizontalLayout { Text { text: "今日"; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; } Text { text: DashState.budget-today; color: Theme.tx; font-size: 11px; font-weight: 700; } }
+                HorizontalLayout { Text { text: "本月"; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; } Text { text: DashState.budget-month; color: Theme.tx; font-size: 11px; font-weight: 700; } }
+                HorizontalLayout { Text { text: "月预估"; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; } Text { text: DashState.budget-forecast; color: DashPrefsState.budget-over ? Theme.acc : Theme.acc-tx; font-size: 11px; font-weight: 700; overflow: elide; } }
+                HorizontalLayout { Text { text: "日均"; color: Theme.tx2; font-size: 11px; horizontal-stretch: 1; } Text { text: DashState.budget-avg; color: Theme.tx; font-size: 11px; font-weight: 700; } }
+            }
+        }
+        if DashState.budget-note != "": Text { text: DashState.budget-note; color: Theme.tx2; font-size: 10px; overflow: elide; }
+    }
+}
+
+component CardSlot inherits Rectangle {
+    in property <string> kind;
+    in property <int> order-index: 0;
+    in property <string> card-title;
+    in property <int> span-w: 4;
+    in property <int> span-h: 3;
+    in property <length> grid-step-x: 80px;
+    in property <length> base-width: 240px;
+    in property <length> base-height: 120px;
+    in property <string> source-count;
+    in property <string> requests;
+    in property <string> tokens;
+    property <bool> resizing: false;
+    property <length> live-dw: 0px;
+    property <length> live-dh: 0px;
+    property <int> preview-w: root.span-w;
+    property <int> preview-h: root.span-h;
+    width: root.resizing
+        ? max(2 * root.grid-step-x - 8px, min(12 * root.grid-step-x - 8px, root.base-width + root.live-dw))
+        : root.base-width;
+    height: root.resizing
+        ? max(2 * 42px - 8px, min(20 * 42px - 8px, root.base-height + root.live-dh))
+        : root.base-height;
+    animate x, y { duration: 150ms; easing: ease-out; }
+    clip: true;
+    border-radius: 12px;
+    border-width: root.resizing ? 2px : (DashExtra.editing ? 1.5px : 0px);
+    border-color: Theme.acc;
+    opacity: DashExtra.editing && DashExtra.drag-source == root.kind ? 0.35 : 1.0;
+    // Report layout bounds only inside Timer.triggered to avoid Slint layout binding loops.
+    Timer {
+        interval: 150ms;
+        running: DashExtra.editing;
+        triggered => {
+            if root.width / 1px > 10 && root.height / 1px > 10 {
+                DashExtra.report-card-rect(
+                    root.kind,
+                    root.absolute-position.x / 1px,
+                    root.absolute-position.y / 1px,
+                    root.width / 1px,
+                    root.height / 1px
+                );
+            }
+        }
+    }
+    VerticalLayout {
+        padding: 0px;
+        spacing: DashExtra.editing ? 3px : 0px;
+        if DashExtra.editing: DashEditHandle {
+            kind: root.kind;
+            title: root.card-title;
+            order-index: root.order-index;
+            span-w: root.span-w;
+            span-h: root.span-h;
+            slot-x: root.x;
+            slot-y: root.y;
+            slot-w: root.width;
+            slot-h: root.height;
+            is-drop-target: DashExtra.drag-source != "" && DashExtra.drag-target == root.kind && DashExtra.drag-source != root.kind;
+        }
+        Rectangle {
+            vertical-stretch: 1;
+            min-width: 0px;
+            if root.kind == "hero": HeroCard { width: parent.width; height: parent.height; }
+            if root.kind == "quota": QuotaCard { width: parent.width; height: parent.height; }
+            if root.kind == "kpi-tokens": KpiTokensCard { width: parent.width; height: parent.height; }
+            if root.kind == "kpi-cost": KpiCostCard { width: parent.width; height: parent.height; }
+            if root.kind == "kpi-inout": KpiInOutCard { width: parent.width; height: parent.height; }
+            if root.kind == "kpi-hit": KpiHitCard { width: parent.width; height: parent.height; }
+            if root.kind == "agents": AgentsCard { width: parent.width; height: parent.height; source-count: root.source-count; requests: root.requests; tokens: root.tokens; }
+            if root.kind == "area": AreaCard { width: parent.width; height: parent.height; }
+            if root.kind == "rate-vt": RateVtCard { width: parent.width; height: parent.height; }
+            if root.kind == "models": ModelsCard { width: parent.width; height: parent.height; }
+            if root.kind == "heatmap": HeatmapCard { width: parent.width; height: parent.height; }
+            if root.kind == "insight": InsightCard { width: parent.width; height: parent.height; }
+            if root.kind == "ranks": RanksCard { width: parent.width; height: parent.height; }
+            if root.kind == "stream": StreamCard { width: parent.width; height: parent.height; }
+            if root.kind == "clock": ClockCard { width: parent.width; height: parent.height; }
+            if root.kind == "weather": WeatherCard { width: parent.width; height: parent.height; }
+            if root.kind == "sysmon": SysmonCard { width: parent.width; height: parent.height; }
+            if root.kind == "budget": BudgetCard { width: parent.width; height: parent.height; }
+            if root.kind == "ripple": RippleCard { width: parent.width; height: parent.height; }
+            if root.kind == "img-1" || root.kind == "img-2" || root.kind == "img-3" || root.kind == "img-4": ImgCard { width: parent.width; height: parent.height; slot-id: root.kind; }
+            // Swallow all pointer clicks inside card bodies while editing layout.
+            if DashExtra.editing: TouchArea {
+                x: 0px; y: 0px; width: parent.width; height: parent.height;
+            }
+        }
+    }
+    // Live drag-resize badge
+    if DashExtra.editing && root.resizing: Rectangle {
+        x: parent.width - 78px; y: parent.height - 40px; width: 58px; height: 22px;
+        border-radius: 6px; background: Theme.acc;
+        Text {
+            text: root.preview-w + "×" + root.preview-h;
+            color: Theme.bg; font-size: 11px; font-weight: 700;
+            width: parent.width; height: parent.height;
+            horizontal-alignment: center; vertical-alignment: center;
+        }
+    }
+    // Right-edge pixel-smooth resize handle
+    if DashExtra.editing: TouchArea {
+        x: parent.width - 7px; y: 26px; width: 7px; height: max(8px, parent.height - 40px);
+        enabled: !DashExtra.saving;
+        mouse-cursor: ew-resize;
+        property <float> start-x: 0;
+        property <int> start-w: 4;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                self.start-x = (self.absolute-position.x + self.mouse-x) / 1px;
+                self.start-w = root.span-w;
+                root.resizing = true;
+                root.live-dw = 0px;
+                root.live-dh = 0px;
+                root.preview-w = root.span-w;
+                root.preview-h = root.span-h;
+            } else if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left {
+                if root.resizing {
+                    root.resizing = false;
+                    root.live-dw = 0px;
+                    DashExtra.set-card-size(root.kind, root.preview-w, root.span-h);
+                }
+            } else if ev.kind == PointerEventKind.cancel {
+                root.resizing = false;
+                root.live-dw = 0px;
+                root.live-dh = 0px;
+            }
+        }
+        moved => {
+            if self.pressed && root.grid-step-x > 1px {
+                let dx = (self.absolute-position.x + self.mouse-x) / 1px - self.start-x;
+                root.live-dw = dx * 1px;
+                root.preview-w = max(2, min(12, self.start-w + Math.round(dx / (root.grid-step-x / 1px))));
+            }
+        }
+    }
+    // Bottom-edge pixel-smooth resize handle
+    if DashExtra.editing: TouchArea {
+        x: 0px; y: parent.height - 7px; width: max(8px, parent.width - 14px); height: 7px;
+        enabled: !DashExtra.saving;
+        mouse-cursor: ns-resize;
+        property <float> start-y: 0;
+        property <int> start-h: 3;
+        pointer-event(ev) => {
+            if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                self.start-y = (self.absolute-position.y + self.mouse-y) / 1px;
+                self.start-h = root.span-h;
+                root.resizing = true;
+                root.live-dw = 0px;
+                root.live-dh = 0px;
+                root.preview-w = root.span-w;
+                root.preview-h = root.span-h;
+            } else if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left {
+                if root.resizing {
+                    root.resizing = false;
+                    root.live-dh = 0px;
+                    DashExtra.set-card-size(root.kind, root.span-w, root.preview-h);
+                }
+            } else if ev.kind == PointerEventKind.cancel {
+                root.resizing = false;
+                root.live-dw = 0px;
+                root.live-dh = 0px;
+            }
+        }
+        moved => {
+            if self.pressed {
+                let dy = (self.absolute-position.y + self.mouse-y) / 1px - self.start-y;
+                root.live-dh = dy * 1px;
+                root.preview-h = max(2, min(20, self.start-h + Math.round(dy / 42.0)));
+            }
+        }
+    }
+    // Bottom-right corner pixel-smooth resize handle
+    if DashExtra.editing: Rectangle {
+        x: parent.width - 14px; y: parent.height - 14px; width: 14px; height: 14px;
+        border-radius: 3px; background: Theme.acc-soft;
+        Path {
+            x: 2px; y: 2px; width: 10px; height: 10px;
+            viewbox-x: 0; viewbox-y: 0; viewbox-width: 10; viewbox-height: 10;
+            commands: "M 9 1 L 1 9 M 9 5 L 5 9";
+            stroke: Theme.acc-tx; stroke-width: 1.5px; fill: transparent;
+        }
+        TouchArea {
+            enabled: !DashExtra.saving;
+            mouse-cursor: nwse-resize;
+            property <float> start-x: 0;
+            property <float> start-y: 0;
+            property <int> start-w: 4;
+            property <int> start-h: 3;
+            pointer-event(ev) => {
+                if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                    self.start-x = (self.absolute-position.x + self.mouse-x) / 1px;
+                    self.start-y = (self.absolute-position.y + self.mouse-y) / 1px;
+                    self.start-w = root.span-w;
+                    self.start-h = root.span-h;
+                    root.resizing = true;
+                    root.live-dw = 0px;
+                    root.live-dh = 0px;
+                    root.preview-w = root.span-w;
+                    root.preview-h = root.span-h;
+                } else if ev.kind == PointerEventKind.up && ev.button == PointerEventButton.left {
+                    if root.resizing {
+                        root.resizing = false;
+                        root.live-dw = 0px;
+                        root.live-dh = 0px;
+                        DashExtra.set-card-size(root.kind, root.preview-w, root.preview-h);
+                    }
+                } else if ev.kind == PointerEventKind.cancel {
+                    root.resizing = false;
+                    root.live-dw = 0px;
+                    root.live-dh = 0px;
+                }
+            }
+            moved => {
+                if self.pressed && root.grid-step-x > 1px {
+                    let dx = (self.absolute-position.x + self.mouse-x) / 1px - self.start-x;
+                    let dy = (self.absolute-position.y + self.mouse-y) / 1px - self.start-y;
+                    root.live-dw = dx * 1px;
+                    root.live-dh = dy * 1px;
+                    root.preview-w = max(2, min(12, self.start-w + Math.round(dx / (root.grid-step-x / 1px))));
+                    root.preview-h = max(2, min(20, self.start-h + Math.round(dy / 42.0)));
+                }
+            }
+        }
+    }
+}
+
+component ZpPillBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-checkable: true;
+    accessible-checked: root.active;
+    accessible-action-default => { root.clicked(); }
+    min-width: lbl.preferred-width + 18px;
+    preferred-width: self.min-width;
+    height: 24px;
+    border-radius: 12px;
+    background: root.active ? Theme.s1 : transparent;
+    lbl := Text {
+        text: root.text;
+        color: root.active ? Theme.tx : Theme.tx2;
+        font-size: 11.5px;
+        font-weight: root.active ? 600 : 400;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component DashboardView inherits Rectangle {
+    in property <int> days: 7;
+    in property <int> loaded-days: 0;
+    in property <string> source-count: "—";
+    in property <string> requests: "—";
+    in property <string> tokens: "—";
+    in property <bool> busy: false;
+    callback choose-days(int);
+    callback navigate(int);
+    callback refresh();
+
+    VerticalLayout {
+        padding: 0px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            Rectangle {
+                height: 30px; border-radius: 15px; background: Theme.s3;
+                HorizontalLayout {
+                    padding: 3px; spacing: 2px;
+                    ZpPillBtn { text: "今日"; label: "时间范围 今日"; active: root.days == 1; clicked => { if root.days != 1 { root.choose-days(1); } } }
+                    ZpPillBtn { text: "7 天"; label: "时间范围 7 天"; active: root.days == 7; clicked => { if root.days != 7 { root.choose-days(7); } } }
+                    ZpPillBtn { text: "30 天"; label: "时间范围 30 天"; active: root.days == 30; clicked => { if root.days != 30 { root.choose-days(30); } } }
+                    ZpPillBtn { text: "全部"; label: "时间范围 全部"; active: root.days == 0; clicked => { if root.days != 0 { root.choose-days(0); } } }
+                    ZpPillBtn { text: "自定义"; label: "自定义时间范围"; active: DashPrefsState.custom-active || DashPrefsState.custom-open; clicked => { DashPrefsState.toggle-custom(); } }
+                }
+            }
+            Rectangle {
+                height: 28px;
+                min-width: 64px;
+                preferred-width: rate-lbl.preferred-width + 26px;
+                border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                accessible-role: button;
+                accessible-label: "切换实时速率单位";
+                accessible-action-default => { DashState.toggle-hero-unit(!DashState.hero-per-min); }
+                HorizontalLayout {
+                    padding-left: 10px; padding-right: 10px; spacing: 5px;
+                    VerticalLayout {
+                        alignment: center;
+                        Rectangle { width: 6px; height: 6px; border-radius: 3px; background: DashState.pulse-available ? Theme.ok : Theme.tx2; }
+                    }
+                    rate-lbl := Text {
+                        text: DashState.hero-rate + " " + DashState.hero-unit;
+                        color: Theme.tx; font-size: 11.5px; font-weight: 700; vertical-alignment: center; overflow: elide;
+                    }
+                }
+                TouchArea { mouse-cursor: pointer; clicked => { DashState.toggle-hero-unit(!DashState.hero-per-min); } }
+            }
+            if DashPrefsState.custom-active || (root.loaded-days > 0 && root.loaded-days != root.days): Text {
+                horizontal-stretch: 1;
+                text: DashPrefsState.custom-active ? DashPrefsState.custom-summary : "显示上一次成功同步的范围";
+                font-size: 11.5px; color: Theme.acc-tx; vertical-alignment: center; overflow: elide;
+            }
+            if !(DashPrefsState.custom-active || (root.loaded-days > 0 && root.loaded-days != root.days)): Rectangle { horizontal-stretch: 1; }
+            DashBtn { text: "来源 " + DashPrefsState.sources-selected + "/" + DashPrefsState.sources-total; label: "选择统计来源"; checkable: true; checked: DashPrefsState.sources-open; clicked => { DashPrefsState.toggle-sources-open(); } }
+            if !DashExtra.editing: DashBtn { text: "编辑布局"; label: "编辑仪表盘卡片布局"; clicked => { DashExtra.enter-edit(); } }
+            if DashExtra.editing: DashBtn { text: DashExtra.saving ? "保存中…" : "完成"; label: "保存布局更改"; checked: true; enabled: !DashExtra.saving; clicked => { DashExtra.save-edit(); } }
+            if DashExtra.editing: DashBtn { text: "取消"; label: "取消布局编辑并还原"; enabled: !DashExtra.saving; clicked => { DashExtra.cancel-edit(); } }
+            DashBtn { text: root.busy ? "同步中" : "刷新"; label: "刷新仪表盘"; enabled: !root.busy; clicked => { root.refresh(); } }
+        }
+        DashEditBar {}
+        if DashPrefsState.custom-open: DashCustomRangePanel {}
+        if DashPrefsState.sources-open: DashSourcesPanel {}
+        if DashPrefsState.pricing-open: DashPricingPanel {}
+        grid-scroll := ScrollView {
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 10px;
+                padding-right: 8px;
+                padding-bottom: 12px;
+                grid-canvas := Rectangle {
+                    width: max(540px, root.width - 18px);
+                    height: max(1, DashState.grid-total-rows) * 42px;
+                    property <length> col-w: (self.width - 11 * 8px) / 12;
+                    for item in DashState.grid-items: CardSlot {
+                        x: item.col * (grid-canvas.col-w + 8px);
+                        y: item.row * 42px;
+                        base-width: item.span-w * grid-canvas.col-w + (item.span-w - 1) * 8px;
+                        base-height: item.span-h * 34px + (item.span-h - 1) * 8px;
+                        kind: item.id;
+                        order-index: item.order-index;
+                        card-title: item.title;
+                        span-w: item.span-w;
+                        span-h: item.span-h;
+                        grid-step-x: grid-canvas.col-w + 8px;
+                        source-count: root.source-count;
+                        requests: root.requests;
+                        tokens: root.tokens;
+                    }
+                    if DashExtra.editing && DashExtra.drag-source != "": Rectangle {
+                        x: max(0px, min(grid-canvas.width - self.width, DashExtra.drag-x * 1px));
+                        y: max(0px, DashExtra.drag-y * 1px);
+                        width: DashExtra.drag-w * 1px;
+                        height: DashExtra.drag-h * 1px;
+                        border-radius: 12px;
+                        border-width: 2px;
+                        border-color: Theme.acc;
+                        background: Theme.s1;
+                        opacity: 0.92;
+                        drop-shadow-blur: 18px;
+                        drop-shadow-offset-y: 6px;
+                        drop-shadow-color: #00000028;
+                        VerticalLayout {
+                            padding: 12px; spacing: 4px;
+                            Text { text: DashExtra.drag-title; color: Theme.tx; font-size: 13px; font-weight: 700; }
+                            Text { text: "拖动到目标卡片上释放即可重排位置"; color: Theme.acc-tx; font-size: 11px; }
+                        }
+                    }
+                }
+                if DashExtra.editing: DashHiddenTray {}
+            }
+        }
+    }
+}

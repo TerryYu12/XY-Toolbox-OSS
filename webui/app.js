@@ -26,8 +26,17 @@
     { id: 'workbuddy', label: 'WorkBuddy' },
     { id: 'antigravity', label: 'Antigravity' }
   ];
-  const MODEL_SOURCE_IDS = MODEL_SOURCE_OPTIONS.map(source => source.id);
-  const MODEL_SOURCE_STORAGE_KEY = 'dashboard_model_sources_v5';
+  // 只有后台在本机找到时才列出的 Agent，与 rust_backend/src/agents.rs 一致。
+  const FURTHER_SOURCE_OPTIONS = [
+    ['gemini', 'Gemini CLI'], ['qoder', 'Qoder'], ['qoder_cn', 'Qoder CN'], ['codebuddy', 'CodeBuddy'],
+    ['grok', 'Grok Build'], ['kimi', 'Kimi Code'], ['minimax_code', 'MiniMax Code'], ['devin', 'Devin'],
+    ['droid', 'Droid'], ['cline', 'Cline'], ['stepcode', 'StepCode'], ['raft', 'Raft'], ['cindy', 'Cindy'],
+    ['liveagent', 'LiveAgent'], ['alma', 'Alma'], ['catpaw', 'CatPaw'], ['dim', 'Dim'], ['openmausbot', 'OpenMausBot'],
+    ['wsl', 'WSL 里的 Agent']
+  ].map(([id, label]) => ({ id, label }));
+  const FURTHER_SOURCE_IDS = FURTHER_SOURCE_OPTIONS.map(source => source.id);
+  const MODEL_SOURCE_IDS = MODEL_SOURCE_OPTIONS.map(source => source.id).concat(FURTHER_SOURCE_IDS);
+  const MODEL_SOURCE_STORAGE_KEY = 'dashboard_model_sources_v6';
   // 每代新增的来源：从旧存档迁移时并进选择集，否则老用户升级后总 Token /
   // 环形图会一直漏掉新来源（v1 时代没有 claude，v2 时代没有 dsh，v3 时代没有
   // antigravity，v4 时代没有 cc_haha——cc-haha 从 Claude 拆分而来，必须并进）。
@@ -35,9 +44,12 @@
     v1: ['claude', 'dsh', 'antigravity'],
     v2: ['dsh', 'antigravity'],
     v3: ['antigravity'],
-    v4: ['cc_haha']
+    v4: ['cc_haha'],
+    v5: []
   };
+  Object.values(MODEL_SOURCE_ADDED).forEach(list => list.push(...FURTHER_SOURCE_IDS));
   const MODEL_SOURCE_LEGACY_KEYS = [
+    { key: 'dashboard_model_sources_v5', gen: 'v5' },
     { key: 'dashboard_model_sources_v4', gen: 'v4' },
     { key: 'dashboard_model_sources_v3', gen: 'v3' },
     { key: 'dashboard_model_sources_v2', gen: 'v2' },
@@ -71,6 +83,7 @@
     currentTab: 'stats',          // 'stats' | 'translate'
     timeWindow: '1',              // 'all' | '30' | '7' | '1' | 'custom'（默认今日，与仪表盘默认高亮一致）
     customStart: null,            // 自定义范围起点（毫秒时间戳，浏览器系统时区换算）
+    customEnd: null,              // 自定义范围终点（毫秒时间戳；null = 至今）
     modelSource: 'all',           // 'all' | 'ccs' | 'hermes' | 'codex' | 'zcode'
     enabledModelSources: loadEnabledModelSources(),
     modelSourcesData: null,
@@ -650,9 +663,9 @@
   const ZP_DEFAULT_PRESET_NAME = '默认方案';
   const ZP_DEFAULT_LAYOUT = {
     order: [
-      'hero', 'quota', 'kpi-tokens', 'kpi-hit', 'agents', 'kpi-cost',
-      'kpi-inout', 'clock', 'models', 'weather', 'sysmon', 'budget',
-      'area', 'heatmap', 'stream', 'rate-vt'
+      'hero', 'quota', 'kpi-tokens', 'kpi-hit', 'rate-vt', 'agents',
+      'models', 'kpi-cost', 'kpi-inout', 'budget', 'sysmon', 'clock',
+      'weather', 'area', 'heatmap', 'stream'
     ],
     size: {
       quota: [4, 3],
@@ -664,7 +677,7 @@
       agents: [5, 10],
       ripple: [12, 5],
       area: [12, 6],
-      heatmap: [12, 6],
+      heatmap: [12, 5],
       budget: [3, 4],
       stream: [12, 6],
       models: [7, 14],
@@ -674,7 +687,7 @@
       'rate-vt': [12, 6]
     },
     hidden: ['img-3', 'img-4', 'img-2', 'img-1', 'ripple'],
-    agentsOrder: ['codex', 'hermes:default', 'claude-desktop', 'cc_haha', 'antigravity', 'zcode', 'dsh'],
+    agentsOrder: ['codex', 'hermes:default', 'antigravity'],
     agentsHidden: []
   };
   const ZP_LAYOUT_KEY = 'zpDashLayoutV1';
@@ -1790,6 +1803,7 @@
   // 返回 null 表示该卡没有对应的统计来源口径（如 Antigravity 无 token 记账）。
   function zpToolSourceId(t) {
     const app = t.app_type || '', name = t.name || '';
+    if (FURTHER_SOURCE_IDS.includes(app)) return app;
     if (app === 'claude' || app === 'claude-desktop') return 'claude';
     if (app === 'cc_haha') return 'cc_haha';
     if (app === 'codex') return 'codex';
@@ -1816,6 +1830,8 @@
     if (app === 'codex') return 'Codex';
     if (app === 'dsh') return 'DSH';
     if (app === 'pi') return 'Pi/OMP';
+    const further = FURTHER_SOURCE_OPTIONS.find(s => s.id === app);
+    if (further) return further.label;
     return app || '?';
   }
 
@@ -2678,7 +2694,7 @@
   }
 
   function zpHeatmapSourceLabel(id) {
-    const found = MODEL_SOURCE_OPTIONS.find(s => s.id === id);
+    const found = MODEL_SOURCE_OPTIONS.concat(FURTHER_SOURCE_OPTIONS).find(s => s.id === id);
     if (found) return found.label;
     if (id === 'ccs') return 'CCS 代理日志';
     return id;
@@ -4639,9 +4655,11 @@
     }
 
     if (!silent) state.toolsLoading = true;
-    // 自定义范围传 ?start=（UTC 秒，后端各统计直通 since）；预设仍传 days
+    // 自定义范围传 ?start=（UTC 秒，后端各统计直通 since），可选 ?end=（窗口终点）；
+    // 预设仍传 days
     const winParam = (state.timeWindow === 'custom' && state.customStart)
       ? `start=${Math.floor(state.customStart / 1000)}`
+        + (state.customEnd ? `&end=${Math.floor(state.customEnd / 1000)}` : '')
       : `days=${state.timeWindow === 'all' ? 'all' : state.timeWindow}`;
 
     // 后端已把 Codex / Claude 本机扫描改成增量 + 启动预热，单接口通常 <1s；
@@ -4914,7 +4932,8 @@
       failed: '读取失败', partial: '部分异常', legacy: '兼容', newer: '需新版' };
     const legacyTotals = !hasPayload && (state.dataSourceType === 'sample' || state.modelSourcesError)
       ? getLegacyModelSourceTotals() : null;
-    optionsEl.innerHTML = MODEL_SOURCE_OPTIONS.map(def => {
+    const shown = MODEL_SOURCE_OPTIONS.concat(FURTHER_SOURCE_OPTIONS.filter(def => byId[def.id]));
+    optionsEl.innerHTML = shown.map(def => {
       const source = byId[def.id];
       let status = state.modelSourcesError ? 'failed' : 'missing';
       if (hasPayload && source) {
@@ -4952,7 +4971,7 @@
     }).join('');
 
     const count = document.getElementById('chipModelSourceCount');
-    if (count) count.textContent = `${selected.length} / ${MODEL_SOURCE_OPTIONS.length}`;
+    if (count) count.textContent = `${shown.filter(def => selected.includes(def.id)).length} / ${shown.length}`;
     const overlap = document.getElementById('modelSourceOverlapNote');
     if (overlap) {
       const totalState = getMergedSourceTokenTotals();
@@ -6301,7 +6320,7 @@
         if (topText) topText.textContent = "新版 v" + d.latest_version;
       }
       if (btnDownload) {
-        btnDownload.href = d.download_url || d.release_url || "https://github.com/TerryYu12/XiaoyuToolbox-OSS/releases/latest";
+        btnDownload.href = d.download_url || d.release_url || "https://github.com/TerryYu12/XY-Toolbox-OSS/releases/latest";
         btnDownload.style.display = "inline-flex";
       }
       if (d.release_notes && notesBox && notesContent) {
@@ -7648,6 +7667,8 @@
       if (item.released) details.push(`发布 ${mediaField(item.released, '--')}`);
       if (item.price) details.push(`价格 ${mediaField(item.price, '--')}`);
       if (extra.rtfx != null) details.push(`RTFx ${mediaField(extra.rtfx, '--')}`);
+      if (extra.speed_factor != null) details.push(`中位速度 ${mediaField(extra.speed_factor, '--')}×`);
+      if (extra.creator) details.push(`开发方 ${mediaField(extra.creator, '--')}`);
       if (extra.languages != null) details.push(`语言数 ${mediaField(extra.languages, '--')}`);
       if (extra.voices != null) details.push(`音色数 ${mediaField(extra.voices, '--')}`);
       if (extra.win_rate != null) details.push(`胜率 ${mediaField((extra.win_rate * 100).toFixed(1) + '%', '--')}`);
@@ -9446,41 +9467,98 @@
     }
   }
 
+  let agCurrentPreviewVersion = 0;
+  let agCurrentPreviewMarker = '';
+  let agCurrentPreviewName = '';
+
+  function setAgCurrentPreviewStatus(message, status = false) {
+    const credEl = document.getElementById('modalAgCredContent');
+    if (!credEl) return;
+    let hint = document.getElementById('modalAgCurrentPreviewStatus');
+    if (!hint) {
+      hint = document.createElement('div');
+      hint.id = 'modalAgCurrentPreviewStatus';
+      hint.className = 'qc-tile-sub';
+      hint.setAttribute('aria-live', 'polite');
+      credEl.before(hint);
+    }
+    hint.textContent = message;
+    hint.hidden = !message;
+    hint.style.color = status ? '#ef4444' : '';
+  }
+
+  function clearAgCurrentPreview() {
+    const credEl = document.getElementById('modalAgCredContent');
+    const nameEl = document.getElementById('modalAgName');
+    if (credEl && agCurrentPreviewMarker && credEl.value === agCurrentPreviewMarker) {
+      credEl.value = '';
+    }
+    if (nameEl && agCurrentPreviewName && nameEl.value === agCurrentPreviewName) {
+      nameEl.value = '';
+    }
+    agCurrentPreviewMarker = '';
+    agCurrentPreviewName = '';
+    for (const id of ['modalAgParsedEmail', 'modalAgParsedExp', 'modalAgParsedRt']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = '';
+    }
+    updateAgModalParsedPreview(credEl ? credEl.value : '');
+  }
+
   async function fillAgModalFromCurrent() {
+    const version = ++agCurrentPreviewVersion;
+    clearAgCurrentPreview();
+    setAgCurrentPreviewStatus('正在读取账号识别信息…');
+    const field = document.getElementById('modalAgCredContent');
+    const originalInput = field ? field.value : '';
     try {
       const res = await fetch('/api/antigravity/status');
-      if (!res.ok) return;
+      if (version !== agCurrentPreviewVersion) return;
+      if (!res.ok) throw new Error('status');
       const data = await res.json();
-      const curr = data.current_active;
-      if (!curr || !curr.email || curr.email === '未登录') {
-        alert('当前客户端未检测到有效的已登录账号，请先在 Antigravity 登录！');
+      if (version !== agCurrentPreviewVersion) return;
+      const curr = data && data.current_active;
+      if (!curr || typeof curr.email !== 'string' || !curr.email.trim() || curr.email.trim() === '未登录') {
+        setAgCurrentPreviewStatus('未检测到已登录账号，未保存。请在 Antigravity 中确认登录后重试。', true);
+        return;
+      }
+      if (field && field.value !== originalInput) {
+        setAgCurrentPreviewStatus('');
         return;
       }
       const credEl = document.getElementById('modalAgCredContent');
       const nameInput = document.getElementById('modalAgName');
       if (nameInput && !nameInput.value.trim()) {
         nameInput.value = curr.email.split('@')[0] || '当前主号';
+        agCurrentPreviewName = nameInput.value;
       }
       if (credEl) {
         credEl.value = JSON.stringify({
-          _notice: '将直接同步当前活跃客户端完整凭据',
+          _notice: '识别预览，尚未保存',
           email: curr.email
         }, null, 2);
+        agCurrentPreviewMarker = credEl.value;
       }
       const card = document.getElementById('modalAgParsedCard');
       const emailEl = document.getElementById('modalAgParsedEmail');
       const expEl = document.getElementById('modalAgParsedExp');
       const rtEl = document.getElementById('modalAgParsedRt');
       if (emailEl) emailEl.textContent = curr.email;
-      if (expEl) expEl.textContent = curr.expiry ? curr.expiry.slice(0, 19).replace('T', ' ') : '有效';
+      if (expEl) expEl.textContent = typeof curr.expiry === 'string' && curr.expiry ? curr.expiry.slice(0, 19).replace('T', ' ') : '有效';
       if (rtEl) rtEl.innerHTML = curr.has_refresh ? '<span style="color:#10b981;">● 已具备 RT</span>' : '<span style="color:#eab308;">无 RT</span>';
       if (card) card.style.display = 'block';
-    } catch (e) {
-      alert('读取当前登录态失败: ' + e.message);
+      setAgCurrentPreviewStatus('识别预览，尚未保存');
+    } catch (_) {
+      if (version !== agCurrentPreviewVersion) return;
+      setAgCurrentPreviewStatus('读取账号识别信息失败，未保存。请重试。', true);
     }
   }
 
   window.openAgModal = function(profile) {
+    ++agCurrentPreviewVersion;
+    agCurrentPreviewMarker = '';
+    agCurrentPreviewName = '';
+    setAgCurrentPreviewStatus('');
     const overlay = document.getElementById('agModalOverlay');
     const titleEl = document.getElementById('agModalTitle');
     const idEl = document.getElementById('modalAgProfileId');
@@ -9496,8 +9574,9 @@
       if (titleEl) titleEl.innerHTML = '<i class="ph ph-note-pencil" style="margin-right:6px;"></i>编辑 Antigravity 预设账号';
       if (idEl) idEl.value = profile.id || '';
       if (nameEl) nameEl.value = profile.name || '';
-      if (rtInput) rtInput.value = (profile.credential && profile.credential.token && profile.credential.token.refresh_token) || '';
-      if (credEl) credEl.value = profile.credential ? JSON.stringify(profile.credential, null, 2) : '';
+      // 后端不再下发已保存的令牌：留空提交即保持原登录
+      if (rtInput) { rtInput.value = ''; rtInput.placeholder = '已保存，留空则不变'; }
+      if (credEl) { credEl.value = ''; credEl.placeholder = '已保存，留空则不变'; }
       if (notesEl) notesEl.value = profile.notes || '';
       updateAgModalParsedPreview(credEl ? credEl.value : '');
       if (btnDelModal) {
@@ -9529,6 +9608,8 @@
   };
 
   window.closeAgModal = function() {
+    ++agCurrentPreviewVersion;
+    setAgCurrentPreviewStatus('');
     const overlay = document.getElementById('agModalOverlay');
     if (overlay) overlay.style.display = 'none';
   };
@@ -9558,7 +9639,7 @@
     }
 
     let payloadCred = rt || credText;
-    if (!payloadCred) {
+    if (!payloadCred && !profileId) {
       alert('请输入 1// 刷新令牌 (RT) 或完整 JSON 凭据！');
       return;
     }
@@ -9836,6 +9917,12 @@
 
     // 活跃账号配额指标更新到顶部控制台卡片
     const activeQuota = data.active_quota || (profiles.find(p => p.is_active) || {}).quota || {};
+    const activeQuotaOk = !!(activeQuota && activeQuota.ok);
+    const activeQuotaMissingText = activeQuotaOk
+      ? '上游未下发该窗口'
+      : ((activeQuota && activeQuota.blocked) ? '403 熔断冷却中'
+        : ((activeQuota && activeQuota.not_fetched) ? '待手动刷新'
+          : (activeQuota ? (activeQuota.error || '额度获取失败') : '等待刷新')));
     const actSum = (activeQuota && activeQuota.summary) || {};
     const actTier = (activeQuota && activeQuota.tier) || actSum.tier || '';
     if (authMethodEl) {
@@ -9910,14 +9997,24 @@
           }
         }
       } else {
-        act5hPctEl.textContent = '--%';
+        act5hPctEl.textContent = activeQuotaOk ? '未下发' : '不可用';
         act5hPctEl.style.color = 'inherit';
         if (act5hBarEl) act5hBarEl.style.width = '0%';
-        if (act5hBadgeEl) act5hBadgeEl.innerHTML = '--';
+        if (act5hBadgeEl) {
+          act5hBadgeEl.innerHTML = activeQuotaOk
+            ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未返回 Gemini 5h 窗口，无法确认额度"><i class="ph ph-info"></i> 上游未下发</span>'
+            : '<span class="ag-reset-pill" style="opacity:0.65;"><i class="ph ph-minus-circle"></i> 暂无数据</span>';
+        }
         if (act5hResetEl) {
-          act5hResetEl.textContent = actTier.includes('free')
-            ? 'Free 账号仅含周限额'
-            : (actSum.gemini_weekly_pct != null ? '当前以周限额为主控，上游未返 5h' : '重置时刻: --');
+          if (!activeQuotaOk) {
+            act5hResetEl.textContent = activeQuotaMissingText;
+          } else if (actTier.includes('free')) {
+            act5hResetEl.textContent = 'Free 账号无 5h 窗口';
+          } else if (actSum.gemini_weekly_pct != null) {
+            act5hResetEl.textContent = '上游未下发 5h，当前以周限额为主控';
+          } else {
+            act5hResetEl.textContent = '上游未下发该窗口（不可用）';
+          }
         }
       }
     }
@@ -9947,13 +10044,21 @@
           }
         }
       } else {
-        actWkPctEl.textContent = '--%';
+        actWkPctEl.textContent = activeQuotaOk ? '未下发' : '不可用';
         if (actWkBarEl) actWkBarEl.style.width = '0%';
-        if (actWkBadgeEl) actWkBadgeEl.innerHTML = '--';
+        if (actWkBadgeEl) {
+          actWkBadgeEl.innerHTML = activeQuotaOk
+            ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未返回 Gemini 周限额窗口，无法确认额度"><i class="ph ph-info"></i> 上游未下发</span>'
+            : '<span class="ag-reset-pill" style="opacity:0.65;"><i class="ph ph-minus-circle"></i> 暂无数据</span>';
+        }
         if (actWkResetEl) {
-          actWkResetEl.textContent = actSum.gemini_5h_pct != null
-            ? '上游未单独下发周限额桶'
-            : '重置日期: --';
+          if (!activeQuotaOk) {
+            actWkResetEl.textContent = activeQuotaMissingText;
+          } else if (actSum.gemini_5h_pct != null) {
+            actWkResetEl.textContent = '上游未单独下发周限额窗口';
+          } else {
+            actWkResetEl.textContent = '上游未下发该窗口（不可用）';
+          }
         }
       }
     }
@@ -9996,7 +10101,7 @@
       } else if (cdCount > 0) {
         poolDescEl.innerHTML = `<span style="color:#f59e0b;">● ${cdCount} 个账号 5h 耗尽等待解禁</span>`;
       } else if (unknownCount > 0) {
-        poolDescEl.textContent = `${unknownCount} 个备用号未刷新（点击下方刷新配额按需拉取）`;
+        poolDescEl.textContent = `${unknownCount} 个账号额度未刷新或上游未下发（点击下方刷新配额按需拉取）`;
       } else {
         poolDescEl.textContent = '全号池额度充裕就绪';
       }
@@ -10046,6 +10151,7 @@
           const isAct = p.is_active;
           const emailText = info.email && info.email !== '未知邮箱' ? info.email : (p.email || p.id || '--');
           const q = (p.quota && p.quota.summary) || {};
+          const quotaOk = !!(p.quota && p.quota.ok);
 
           const g5h = q.gemini_5h_pct;
           const gWk = q.gemini_weekly_pct;
@@ -10062,6 +10168,8 @@
             statusBadge = '<span class="ag-badge active"><i class="ph ph-check-circle"></i> 当前在用</span>';
           } else if (isBlocked) {
             statusBadge = '<span class="ag-badge cooldown"><i class="ph ph-prohibit"></i> 403 熔断</span>';
+          } else if (quotaOk && g5h == null && gWk == null) {
+            statusBadge = '<span class="ag-badge standby"><i class="ph ph-minus-circle"></i> 额度未下发</span>';
           } else if (isCooldown) {
             statusBadge = '<span class="ag-badge cooldown"><i class="ph ph-hourglass-medium"></i> 5h CD中</span>';
           } else if (g5h != null && g5h >= 95) {
@@ -10076,18 +10184,21 @@
             ? '<span class="ag-badge token-rt" title="已具备 1// 长期刷新令牌"><i class="ph ph-arrows-clockwise"></i> 1// RT</span>'
             : '<span class="ag-badge token-warn" title="无刷新令牌，仅短期会话"><i class="ph ph-warning"></i> 无 RT</span>';
 
+          const missingPill = '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未返回该额度窗口，无法确认余量"><i class="ph ph-info"></i> 不可用 · 上游未下发</span>';
           const resetPill5h = isBlocked
             ? `<span class="ag-reset-pill cooldown" title="${escapeHtml(p.quota.error || '')}"><i class="ph ph-prohibit"></i> 403 熔断冷却中</span>`
             : (isNotFetched && g5h == null
               ? '<span class="ag-reset-pill" style="opacity:0.65;"><i class="ph ph-hand-tap"></i> 点刷新按钮按需查询</span>'
               : (g5h == null && gWk != null
                 ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游当前仅下发周限额窗口，未单独返回 5h"><i class="ph ph-info"></i> 以周限额为主控</span>'
-                : formatAgResetTime(q.gemini_5h_reset, q.gemini_5h_reset_epoch, g5h)));
-          const resetPillWk = isNotFetched && gWk == null
-            ? '<span class="ag-reset-pill" style="opacity:0.65;"><i class="ph ph-minus-circle"></i> 待手动刷新</span>'
-            : (gWk == null && g5h != null
-              ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游仅返回 5h 窗口（fetchAvailableModels），未在 retrieveUserQuotaSummary 下发 Gemini 周桶，无法核实周余量"><i class="ph ph-info"></i> 上游未下发周限额</span>'
-              : formatAgResetTime(q.gemini_weekly_reset, q.gemini_weekly_reset_epoch, gWk));
+                : (g5h == null && quotaOk ? missingPill : formatAgResetTime(q.gemini_5h_reset, q.gemini_5h_reset_epoch, g5h))));
+          const resetPillWk = isBlocked
+            ? `<span class="ag-reset-pill cooldown" title="${escapeHtml(p.quota.error || '')}"><i class="ph ph-prohibit"></i> 403 熔断冷却中</span>`
+            : (isNotFetched && gWk == null
+              ? '<span class="ag-reset-pill" style="opacity:0.65;"><i class="ph ph-minus-circle"></i> 待手动刷新</span>'
+              : (gWk == null && g5h != null
+                ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未返回 Gemini 周限额窗口，无法核实周余量"><i class="ph ph-info"></i> 上游未下发周限额</span>'
+                : (gWk == null && quotaOk ? missingPill : formatAgResetTime(q.gemini_weekly_reset, q.gemini_weekly_reset_epoch, gWk))));
 
           const updateTimeStr = (p.quota && p.quota.updated_at_local) || '--:--';
 
@@ -10116,7 +10227,7 @@
                 <div class="ag-quota-row">
                   <div class="ag-quota-header">
                     <span class="ag-quota-title"><i class="ph ph-lightning" style="color:${g5hColor};font-size:13px;"></i> Gemini 5h 限额</span>
-                    <strong class="ag-quota-pct" style="color:${g5hColor};">${g5h != null ? g5h + '%' : '--'}</strong>
+                    <strong class="ag-quota-pct" style="color:${g5hColor};">${g5h != null ? g5h + '%' : (quotaOk ? '未下发' : '--')}</strong>
                   </div>
                   <div class="ag-quota-bar-bg">
                     <div class="ag-quota-bar-fill" style="width:${g5h != null ? g5h : 0}%;background:${g5hColor};"></div>
@@ -10128,7 +10239,7 @@
                 <div class="ag-quota-row">
                   <div class="ag-quota-header">
                     <span class="ag-quota-title"><i class="ph ph-calendar" style="color:#38bdf8;font-size:13px;"></i> Gemini 周限额</span>
-                    <strong class="ag-quota-pct" style="color:#38bdf8;">${gWk != null ? gWk + '%' : '--'}</strong>
+                    <strong class="ag-quota-pct" style="color:#38bdf8;">${gWk != null ? gWk + '%' : (quotaOk ? '未下发' : '--')}</strong>
                   </div>
                   <div class="ag-quota-bar-bg">
                     <div class="ag-quota-bar-fill" style="width:${gWk != null ? gWk : 0}%;background:#38bdf8;"></div>
@@ -10140,8 +10251,8 @@
                 <div class="ag-3p-row">
                   <span>Claude & GPT (3P):</span>
                   <div class="ag-3p-chips">
-                    <span class="ag-3p-chip" title="Claude/GPT 5h 限额">5h: ${tp5h != null ? tp5h + '%' : '--'}</span>
-                    <span class="ag-3p-chip" title="Claude/GPT 周限额">周: ${tpWk != null ? tpWk + '%' : '--'}</span>
+                    <span class="ag-3p-chip" title="Claude/GPT 5h 限额">5h: ${tp5h != null ? tp5h + '%' : (quotaOk ? '未下发' : '--')}</span>
+                    <span class="ag-3p-chip" title="Claude/GPT 周限额">周: ${tpWk != null ? tpWk + '%' : (quotaOk ? '未下发' : '--')}</span>
                   </div>
                 </div>
               </div>
@@ -10179,6 +10290,7 @@
           const info = p.info || {};
           const isAct = p.is_active;
           const q = (p.quota && p.quota.summary) || {};
+          const quotaOk = !!(p.quota && p.quota.ok);
 
           const g5h = q.gemini_5h_pct;
           const gWk = q.gemini_weekly_pct;
@@ -10193,7 +10305,9 @@
             ? '<span class="ag-badge active"><i class="ph ph-check-circle"></i> 在用</span>'
             : (isBlocked
               ? '<span class="ag-badge cooldown"><i class="ph ph-prohibit"></i> 403 熔断</span>'
-              : (isCooldown ? '<span class="ag-badge cooldown"><i class="ph ph-hourglass-medium"></i> CD中</span>' : '<span class="ag-badge standby">备用</span>'));
+              : ((quotaOk && g5h == null && gWk == null)
+                ? '<span class="ag-badge standby"><i class="ph ph-minus-circle"></i> 额度未下发</span>'
+                : (isCooldown ? '<span class="ag-badge cooldown"><i class="ph ph-hourglass-medium"></i> CD中</span>' : '<span class="ag-badge standby">备用</span>')));
 
           let expText = '--';
           if (info.has_refresh) {
@@ -10207,12 +10321,17 @@
           const emailDisplay = info.email && info.email !== '未知邮箱' ? info.email : (p.email || '--');
           const notesDisplay = p.notes ? escapeHtml(p.notes) : '<span style="opacity:0.4;">--</span>';
 
-          const resetPill5h = (g5h == null && gWk != null)
-            ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游当前仅下发周限额窗口，未单独返回 5h"><i class="ph ph-info"></i> 以周限额为主控</span>'
-            : formatAgResetTime(q.gemini_5h_reset, q.gemini_5h_reset_epoch, g5h);
-          const resetPillWk = (gWk == null && g5h != null)
-            ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未单独下发 Gemini 周桶，无法核实周余量"><i class="ph ph-info"></i> 上游未下发周限额</span>'
-            : formatAgResetTime(q.gemini_weekly_reset, q.gemini_weekly_reset_epoch, gWk);
+          const missingPill = '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未返回该额度窗口，无法确认余量"><i class="ph ph-info"></i> 不可用 · 上游未下发</span>';
+          const resetPill5h = isBlocked
+            ? `<span class="ag-reset-pill cooldown" title="${escapeHtml(p.quota.error || '')}"><i class="ph ph-prohibit"></i> 403 熔断冷却中</span>`
+            : ((g5h == null && gWk != null)
+              ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游当前仅下发周限额窗口，未单独返回 5h"><i class="ph ph-info"></i> 以周限额为主控</span>'
+              : (g5h == null && quotaOk ? missingPill : formatAgResetTime(q.gemini_5h_reset, q.gemini_5h_reset_epoch, g5h)));
+          const resetPillWk = isBlocked
+            ? `<span class="ag-reset-pill cooldown" title="${escapeHtml(p.quota.error || '')}"><i class="ph ph-prohibit"></i> 403 熔断冷却中</span>`
+            : ((gWk == null && g5h != null)
+              ? '<span class="ag-reset-pill" style="opacity:0.75;" title="上游未返回 Gemini 周限额窗口，无法核实周余量"><i class="ph ph-info"></i> 上游未下发周限额</span>'
+              : (gWk == null && quotaOk ? missingPill : formatAgResetTime(q.gemini_weekly_reset, q.gemini_weekly_reset_epoch, gWk)));
 
           return `
             <tr draggable="true" data-profile-id="${p.id}" style="border-bottom:1px solid rgba(255,255,255,0.04);background:${isAct ? 'rgba(56,189,248,0.04)' : 'transparent'};">
@@ -10228,7 +10347,7 @@
               <td style="padding:10px 8px;">
                 <div class="ag-tbl-meter">
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
-                    <span style="color:${g5hColor};font-weight:700;">${g5h != null ? g5h + '%' : '--'}</span>
+                    <span style="color:${g5hColor};font-weight:700;">${g5h != null ? g5h + '%' : (quotaOk ? '未下发' : '--')}</span>
                   </div>
                   <div class="ag-quota-bar-bg" style="height:5px;">
                     <div class="ag-quota-bar-fill" style="width:${g5h != null ? g5h : 0}%;background:${g5hColor};"></div>
@@ -10239,7 +10358,7 @@
               <td style="padding:10px 8px;">
                 <div class="ag-tbl-meter">
                   <div style="display:flex;justify-content:space-between;align-items:center;font-size:11.5px;">
-                    <span style="color:#38bdf8;font-weight:700;">${gWk != null ? gWk + '%' : '--'}</span>
+                    <span style="color:#38bdf8;font-weight:700;">${gWk != null ? gWk + '%' : (quotaOk ? '未下发' : '--')}</span>
                   </div>
                   <div class="ag-quota-bar-bg" style="height:5px;">
                     <div class="ag-quota-bar-fill" style="width:${gWk != null ? gWk : 0}%;background:#38bdf8;"></div>
@@ -10248,8 +10367,8 @@
                 </div>
               </td>
               <td style="padding:10px 8px;font-size:11.5px;">
-                <div>5h: <strong>${tp5h != null ? tp5h + '%' : '--'}</strong></div>
-                <div style="color:var(--tx3);">周: ${tpWk != null ? tpWk + '%' : '--'}</div>
+                <div>5h: <strong>${tp5h != null ? tp5h + '%' : (quotaOk ? '未下发' : '--')}</strong></div>
+                <div style="color:var(--tx3);">周: ${tpWk != null ? tpWk + '%' : (quotaOk ? '未下发' : '--')}</div>
               </td>
               <td style="padding:10px 8px;font-size:11.5px;">${expText}</td>
               <td style="padding:10px 8px;max-width:110px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;">${notesDisplay}</td>
@@ -12098,6 +12217,356 @@
     }
   }
 
+  // --- 额度监控条渲染与轮询 ---
+  let quotaPollTimer = null;
+  let lastQuotaFetchTime = 0;
+  let quotaUserActiveTime = Date.now();
+  let quotaRefreshing = false;
+  let quotaEventsBound = false;
+  const QUOTA_POLL_INTERVAL = 300000; // 5 分钟 (300s) 安全长轮询
+  const QUOTA_CHECK_INTERVAL = 60000; // 每 60s 检查一次是否到期且处于活跃态
+  const QUOTA_IDLE_TIMEOUT = 600000;  // 10 分钟无交互判定为休眠挂机
+
+  function renderQuotaBar(data) {
+    const bar = document.getElementById('zpQuotaBar');
+    const sections = document.getElementById('zpQuotaSections');
+    const ts = document.getElementById('zpQuotaTs');
+    if (!bar || !sections || !ts || !data || !data.ok) {
+      if (bar) bar.style.display = 'none';
+      return;
+    }
+    bar.style.display = 'flex';
+    sections.innerHTML = '';
+    (data.sources || []).forEach(src => {
+      const sec = document.createElement('div');
+      sec.className = 'zp-quota-section';
+
+      const badge = document.createElement('div');
+      badge.className = 'zp-quota-badge';
+      // 源名徽章用品牌小图标（webui/icons/），未知源回退文字胶囊
+      const iconMap = { antigravity: 'quota-antigravity', claude: 'quota-claude', codex: 'quota-codex' };
+      const planMap = {
+        'chatgptplusplan': 'PLUS', 'plus': 'PLUS', 'team': 'TEAM',
+        'pro': 'PRO', 'Google AI Pro': 'AI PRO'
+      };
+      const planLabel = planMap[src.plan] || (src.plan || '').toUpperCase();
+      const fullName = `${src.id.toUpperCase()}${planLabel ? ' · ' + planLabel : ''}`;
+      if (iconMap[src.id]) {
+        badge.classList.add('is-ico');
+        const img = document.createElement('img');
+        img.className = 'zp-quota-badge-ico';
+        img.src = 'icons/' + iconMap[src.id] + '.png';
+        img.alt = fullName;
+        badge.appendChild(img);
+      } else {
+        badge.textContent = fullName;
+      }
+      badge.title = fullName;
+      sec.appendChild(badge);
+
+      if (src.status !== 'ok') {
+        const status = document.createElement('div');
+        status.className = 'zp-quota-status';
+        const msgMap = {
+          'signed_out': '登录过期', 'no_credential': '无凭据',
+          'not_running': '未运行', 'rate_limited': '请求受限',
+          'error': '网络失败'
+        };
+        status.textContent = msgMap[src.status] || src.status;
+        sec.appendChild(status);
+        sections.appendChild(sec);
+        return;
+      }
+
+      const windows = document.createElement('div');
+      windows.className = 'zp-quota-windows';
+
+      if (src.windows) {
+        ['five_hour', 'weekly', 'monthly'].forEach(wk => {
+          const w = src.windows[wk];
+          if (!w) return;
+          const row = document.createElement('div');
+          row.className = 'zp-quota-row';
+
+          const label = document.createElement('div');
+          label.className = 'zp-quota-label';
+          label.textContent = { five_hour: '5h', weekly: 'w', monthly: 'm' }[wk];
+          label.title = (src.id === 'antigravity' ? 'Gemini ' : '') + { five_hour: '5 小时滚动', weekly: '周额度', monthly: '月额度' }[wk];
+          row.appendChild(label);
+
+          const progress = document.createElement('div');
+          progress.className = 'zp-quota-progress';
+          const fill = document.createElement('div');
+          fill.className = 'zp-quota-fill';
+          const pct = w.remaining_percent || 0;
+          fill.style.width = Math.max(0.5, pct) + '%';
+          if (pct <= 5) fill.classList.add('critical');
+          else if (pct <= 15) fill.classList.add('warning');
+          progress.appendChild(fill);
+          row.appendChild(progress);
+
+          const meta = document.createElement('div');
+          meta.className = 'zp-quota-meta';
+          row.appendChild(meta);
+
+          const pctTxt = document.createElement('div');
+          pctTxt.className = 'zp-quota-pct';
+          pctTxt.textContent = pct.toFixed(0) + '%';
+          meta.appendChild(pctTxt);
+
+          const reset = document.createElement('div');
+          reset.className = 'zp-quota-reset';
+          if (w.resets_at_epoch) {
+            const d = new Date(w.resets_at_epoch * 1000);
+            const mm = String(d.getMonth() + 1).padStart(2, '0');
+            const dd = String(d.getDate()).padStart(2, '0');
+            const hh = String(d.getHours()).padStart(2, '0');
+            const mi = String(d.getMinutes()).padStart(2, '0');
+            reset.textContent = `${mm}-${dd} ${hh}:${mi}`;
+          }
+          meta.appendChild(reset);
+
+          windows.appendChild(row);
+        });
+      } else if (src.groups) {
+        Object.keys(src.groups).forEach(gk => {
+          if (gk !== 'gemini') return; // C/G (Claude/GPT) 组无需统计
+          const g = src.groups[gk];
+          ['five_hour', 'weekly'].forEach(wk => {
+            const w = g[wk];
+            if (!w) return;
+            const row = document.createElement('div');
+            row.className = 'zp-quota-row';
+
+            const label = document.createElement('div');
+            label.className = 'zp-quota-label';
+            label.textContent = wk === 'five_hour' ? '5h' : 'w';
+            label.title = 'Gemini ' + (wk === 'five_hour' ? '5 小时滚动' : '周额度');
+            row.appendChild(label);
+
+            const progress = document.createElement('div');
+            progress.className = 'zp-quota-progress';
+            const fill = document.createElement('div');
+            fill.className = 'zp-quota-fill';
+            const pct = w.remaining_percent || 0;
+            fill.style.width = Math.max(0.5, pct) + '%';
+            if (pct <= 5) fill.classList.add('critical');
+            else if (pct <= 15) fill.classList.add('warning');
+            progress.appendChild(fill);
+            row.appendChild(progress);
+
+            const meta = document.createElement('div');
+            meta.className = 'zp-quota-meta';
+            row.appendChild(meta);
+
+            const pctTxt = document.createElement('div');
+            pctTxt.className = 'zp-quota-pct';
+            pctTxt.textContent = pct.toFixed(0) + '%';
+            meta.appendChild(pctTxt);
+
+            const reset = document.createElement('div');
+            reset.className = 'zp-quota-reset';
+            if (w.resets_at_epoch) {
+              const d = new Date(w.resets_at_epoch * 1000);
+              const mm = String(d.getMonth() + 1).padStart(2, '0');
+              const dd = String(d.getDate()).padStart(2, '0');
+              const hh = String(d.getHours()).padStart(2, '0');
+              const mi = String(d.getMinutes()).padStart(2, '0');
+              reset.textContent = `${mm}-${dd} ${hh}:${mi}`;
+            }
+            meta.appendChild(reset);
+
+            windows.appendChild(row);
+          });
+        });
+      }
+
+      sec.appendChild(windows);
+      sections.appendChild(sec);
+    });
+
+    if (data.generated_at) {
+      const d = new Date(data.generated_at);
+      const hh = String(d.getHours()).padStart(2, '0');
+      const mm = String(d.getMinutes()).padStart(2, '0');
+      const ss = String(d.getSeconds()).padStart(2, '0');
+      ts.textContent = `更新于 ${hh}:${mm}:${ss}`;
+    }
+  }
+
+  function isDashboardActive() {
+    const hash = location.hash || '#/dashboard';
+    return (hash === '' || hash === '#' || hash === '#/' || hash === '#/dashboard' || hash === '#/token' || hash.startsWith('#/agent/token'));
+  }
+
+  function bindQuotaActivityEvents() {
+    if (quotaEventsBound) return;
+    quotaEventsBound = true;
+    const markActive = () => {
+      quotaUserActiveTime = Date.now();
+    };
+    ['mousemove', 'keydown', 'click', 'scroll'].forEach(evt => {
+      window.addEventListener(evt, markActive, { passive: true });
+    });
+    const onResume = () => {
+      if (document.hidden) return;
+      quotaUserActiveTime = Date.now();
+      if (isDashboardActive() && Date.now() - lastQuotaFetchTime >= QUOTA_POLL_INTERVAL) {
+        refreshQuota();
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+  }
+
+  window._resetDashboardQuotaTimer = () => { lastQuotaFetchTime = 0; };
+
+  async function fetchQuotaOverview() {
+    try {
+      const resp = await fetch('/api/quota/overview');
+      if (!resp.ok) return;
+      const data = await resp.json();
+      renderQuotaBar(data);
+      if (!lastQuotaFetchTime && data && data.generated_at) {
+        const genTs = new Date(data.generated_at).getTime();
+        if (!Number.isNaN(genTs)) lastQuotaFetchTime = genTs;
+      }
+      if (!document.hidden && Date.now() - lastQuotaFetchTime >= QUOTA_POLL_INTERVAL) {
+        refreshQuota();
+      }
+    } catch (e) {
+      // 静默失败：旧版 exe 没有此接口，404 不应打断仪表盘
+    }
+  }
+
+  async function refreshQuota() {
+    if (quotaRefreshing) return;
+    quotaRefreshing = true;
+    lastQuotaFetchTime = Date.now();
+    const btn = document.getElementById('zpQuotaRefreshBtn');
+    if (btn) btn.disabled = true;
+    try {
+      const resp = await fetch('/api/quota/refresh', { method: 'POST' });
+      if (resp.ok) {
+        const data = await resp.json();
+        renderQuotaBar(data);
+      }
+    } catch (e) {
+      // 静默失败
+    } finally {
+      quotaRefreshing = false;
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function startQuotaPoll() {
+    stopQuotaPoll();
+    bindQuotaConfigEvents();
+    bindQuotaActivityEvents();
+    quotaUserActiveTime = Date.now();
+    // 先读本地缓存秒出首屏；若缓存已超 5 分钟则紧接着自动拉一次最新额度
+    fetchQuotaOverview();
+    quotaPollTimer = setInterval(() => {
+      if (document.hidden || !isDashboardActive()) return;
+      if (Date.now() - quotaUserActiveTime >= QUOTA_IDLE_TIMEOUT) return;
+      if (Date.now() - lastQuotaFetchTime >= QUOTA_POLL_INTERVAL) {
+        refreshQuota();
+      }
+    }, QUOTA_CHECK_INTERVAL);
+  }
+
+  function stopQuotaPoll() {
+    if (quotaPollTimer) {
+      clearInterval(quotaPollTimer);
+      quotaPollTimer = null;
+    }
+  }
+
+  // --- 额度客户端凭据路径设置 ---
+  let quotaCfgEventsBound = false;
+
+  function zpQuotaCfgSetHint(text, color) {
+    const hint = document.getElementById('zpQuotaCfgHint');
+    if (!hint) return;
+    hint.textContent = text || '';
+    hint.style.color = color || 'var(--tx3)';
+  }
+
+  function closeQuotaConfig() {
+    const overlay = document.getElementById('zpQuotaCfgModalOverlay');
+    if (overlay) overlay.style.display = 'none';
+  }
+
+  async function openQuotaConfig() {
+    const overlay = document.getElementById('zpQuotaCfgModalOverlay');
+    if (!overlay) return;
+    overlay.style.display = 'flex';
+    zpQuotaCfgSetHint('读取当前配置…');
+    try {
+      const resp = await fetch('/api/quota/config');
+      if (!resp.ok) throw new Error('HTTP ' + resp.status);
+      const data = await resp.json();
+      const paths = (data && data.paths) || {};
+      const codexInput = document.getElementById('zpQuotaCodexPath');
+      const claudeInput = document.getElementById('zpQuotaClaudePath');
+      if (codexInput) codexInput.value = paths.codex || '';
+      if (claudeInput) claudeInput.value = paths.claude || '';
+      const found = data.detected || {};
+      const foundText = [['Codex', found.codex], ['Claude', found.claude]].map(([n, p]) => `${n}：${p || '未识别到'}`).join('；');
+      zpQuotaCfgSetHint('留空即自动探测客户端凭据；保存后会立即重新抓取额度。' + (data.detected ? ' 当前自动识别 ' + foundText : ''));
+    } catch (e) {
+      zpQuotaCfgSetHint('当前后端不支持自定义路径接口（旧版 exe），请先升级。', 'var(--err)');
+    }
+  }
+
+  async function saveQuotaConfig(clear) {
+    const codexInput = document.getElementById('zpQuotaCodexPath');
+    const claudeInput = document.getElementById('zpQuotaClaudePath');
+    const payload = clear ? { codex: '', claude: '' } : {
+      codex: (codexInput && codexInput.value || '').trim(),
+      claude: (claudeInput && claudeInput.value || '').trim()
+    };
+    zpQuotaCfgSetHint('保存中…');
+    try {
+      const resp = await fetch('/api/quota/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths: payload })
+      });
+      const data = await resp.json().catch(() => null);
+      if (!resp.ok || !data || data.ok === false) {
+        throw new Error((data && data.error) || ('HTTP ' + resp.status));
+      }
+      const saved = data.paths || {};
+      if (codexInput) codexInput.value = saved.codex || '';
+      if (claudeInput) claudeInput.value = saved.claude || '';
+      closeQuotaConfig();
+      refreshQuota();
+    } catch (e) {
+      zpQuotaCfgSetHint('保存失败：' + (e && e.message ? e.message : e), 'var(--err)');
+    }
+  }
+
+  function bindQuotaConfigEvents() {
+    if (quotaCfgEventsBound) return;
+    quotaCfgEventsBound = true;
+    const cfgBtn = document.getElementById('zpQuotaCfgBtn');
+    if (cfgBtn) cfgBtn.addEventListener('click', openQuotaConfig);
+    const closeBtn = document.getElementById('btnCloseZpQuotaCfgModal');
+    if (closeBtn) closeBtn.addEventListener('click', closeQuotaConfig);
+    const cancelBtn = document.getElementById('btnCancelZpQuotaCfgModal');
+    if (cancelBtn) cancelBtn.addEventListener('click', closeQuotaConfig);
+    const saveBtn = document.getElementById('btnSaveZpQuotaCfgModal');
+    if (saveBtn) saveBtn.addEventListener('click', () => saveQuotaConfig(false));
+    const resetBtn = document.getElementById('btnResetZpQuotaCfgModal');
+    if (resetBtn) resetBtn.addEventListener('click', () => saveQuotaConfig(true));
+    const overlay = document.getElementById('zpQuotaCfgModalOverlay');
+    if (overlay) {
+      overlay.addEventListener('click', e => {
+        if (e.target === overlay) closeQuotaConfig();
+      });
+    }
+  }
 
   // 磁盘清理专区已拆分至 webui/cleaner_zone.js
 
@@ -12211,21 +12680,92 @@
     } catch (e) { return null; }
   }
   // 左栏可见性统一出口：模块卸载隐藏 + 顶部搜索过滤共用；整组卸载时收起分组头
+  function getNavGroupCollapseMap() {
+    try {
+      const raw = localStorage.getItem('xyNavGroupsCollapsed');
+      const parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === 'object') ? parsed : {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function setNavGroupCollapseMap(map) {
+    try { localStorage.setItem('xyNavGroupsCollapsed', JSON.stringify(map || {})); } catch (e) {}
+  }
+
+  function ensureNavAccordions() {
+    const rail = document.getElementById('rail');
+    if (!rail) return;
+    rail.querySelectorAll('.nav-group').forEach(head => {
+      const g = head.getAttribute('data-navgroup') || '';
+      if (!head.dataset.accBound) {
+        head.dataset.accBound = '1';
+        if (!head.querySelector('.nav-group-chev')) {
+          const chev = document.createElement('span');
+          chev.className = 'nav-group-chev';
+          chev.setAttribute('aria-hidden', 'true');
+          chev.textContent = '▾';
+          head.insertBefore(chev, head.firstChild);
+        }
+        if (!head.querySelector('.nav-group-cnt')) {
+          const cnt = document.createElement('span');
+          cnt.className = 'nav-group-cnt';
+          head.appendChild(cnt);
+        }
+        head.setAttribute('role', 'button');
+        head.setAttribute('tabindex', '0');
+        const toggleGroup = () => {
+          if (rail.classList.contains('collapsed') || !g) return;
+          const cmap = getNavGroupCollapseMap();
+          cmap[g] = !cmap[g];
+          setNavGroupCollapseMap(cmap);
+          applyNavFilter();
+        };
+        head.addEventListener('click', toggleGroup);
+        head.addEventListener('keydown', e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            toggleGroup();
+          }
+        });
+      }
+      let sib = head.nextElementSibling;
+      while (sib && !sib.classList.contains('nav-group') && !sib.classList.contains('rail-foot')) {
+        if (sib.classList.contains('nav-item') && g) sib._navGroupKey = g;
+        sib = sib.nextElementSibling;
+      }
+    });
+  }
+
   function applyNavFilter() {
+    ensureNavAccordions();
+    const rail = document.getElementById('rail');
+    const railCollapsed = !!(rail && rail.classList.contains('collapsed'));
+    const cmap = getNavGroupCollapseMap();
     const search = document.getElementById('navSearch');
     const q = search ? search.value.trim().toLowerCase() : '';
     const groupVisible = {};
+    const groupCount = {};
     document.querySelectorAll('.rail .nav-item').forEach(item => {
       const dr = item.getAttribute('data-route') || '';
       const def = MODULE_BY_ROUTE[NAV_ROUTE[dr] || dr];
+      const g = item._navGroupKey || (def && def.group) || '';
       const modHidden = !!(def && !moduleIsInstalled(def.id));
       item.setAttribute('data-modhidden', modHidden ? '1' : '0');
+      if (!modHidden && g) groupCount[g] = (groupCount[g] || 0) + 1;
       const hit = !q || (item.textContent || '').toLowerCase().indexOf(q) > -1;
-      item.style.display = (modHidden || !hit) ? 'none' : '';
-      if (def && !modHidden) groupVisible[def.group] = true;
+      if (!modHidden && (!q || hit) && g) groupVisible[g] = true;
+      const groupCollapsed = !q && !railCollapsed && !!(g && cmap[g]);
+      item.style.display = (modHidden || !hit || groupCollapsed) ? 'none' : '';
     });
     document.querySelectorAll('.rail .nav-group').forEach(head => {
       const g = head.getAttribute('data-navgroup');
+      const isCollapsed = !q && !railCollapsed && !!(g && cmap[g]);
+      head.classList.toggle('group-collapsed', isCollapsed);
+      head.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+      const cntEl = head.querySelector('.nav-group-cnt');
+      if (cntEl) cntEl.textContent = String(g ? (groupCount[g] || 0) : 0);
       if (g) head.style.display = groupVisible[g] ? '' : 'none';
     });
   }
@@ -12404,9 +12944,23 @@
 
     // 1. 左栏导航高亮
     const activeRoute = NAV_ROUTE[hash] || '#/dashboard';
+    let activeNavItem = null;
     document.querySelectorAll('.rail .nav-item').forEach(link => {
-      link.classList.toggle('on', link.getAttribute('data-route') === activeRoute);
+      const isOn = link.getAttribute('data-route') === activeRoute;
+      link.classList.toggle('on', isOn);
+      if (isOn) activeNavItem = link;
     });
+    if (activeNavItem) {
+      const ag = activeNavItem._navGroupKey || '';
+      if (ag) {
+        const cmap = getNavGroupCollapseMap();
+        if (cmap[ag]) {
+          delete cmap[ag];
+          setNavGroupCollapseMap(cmap);
+          applyNavFilter();
+        }
+      }
+    }
 
     // 2. 页面显隐与时间窗按钮组
     const timeGroup = document.getElementById('headerTimeWindowGroup');
@@ -12435,7 +12989,9 @@
         zpMaybeRefreshSummary(30000);
       }
       zpFetch();
+      startQuotaPoll();
     } else {
+      stopQuotaPoll();
       if (hash === '#/ai') {
       initAiHub();
       loadAiBriefings();
@@ -12491,6 +13047,11 @@
   }
 
   // --- 自定义时间范围（系统时区，精确到小时） ---
+  const ZP_CUSTOM_HINT_DEFAULT = '统计所选起止时刻之间的数据；结束时间留空表示至今。按本机系统时区，精确到小时。';
+  function zpCustomSetHint(text) {
+    const hint = document.querySelector('#zpCustomPop .zp-custom-hint');
+    if (hint) hint.textContent = text;
+  }
   function zpCustomPopOpen() {
     const pop = document.getElementById('zpCustomPop');
     return Boolean(pop && !pop.hidden);
@@ -12506,6 +13067,7 @@
         d.setHours(0, 0, 0, 0);
         inp.value = zpLocalInputValue(d);
       }
+      zpCustomSetHint(ZP_CUSTOM_HINT_DEFAULT);
     }
     pop.hidden = !show;
   }
@@ -12518,25 +13080,47 @@
       b.classList.toggle('active', b.getAttribute('data-window') === win);
     });
   }
-  function zpApplyCustomRange() {
+  function zpApplyCustomRange(keepOpen = false) {
     const inp = document.getElementById('zpCustomStart');
+    const endInp = document.getElementById('zpCustomEnd');
     if (!inp || !inp.value) return;
     const ts = new Date(inp.value).getTime();  // datetime-local 按浏览器时区（=系统时区）解释
     if (!isFinite(ts)) return;
+    let endTs = null;
+    if (endInp && endInp.value) {
+      endTs = new Date(endInp.value).getTime();
+      if (!isFinite(endTs)) return;
+      if (endTs <= ts) {
+        zpCustomSetHint('结束时间需晚于开始时间。');
+        return;
+      }
+    }
+    zpCustomSetHint(ZP_CUSTOM_HINT_DEFAULT);
     state.customStart = ts;
+    state.customEnd = endTs;
     state.timeWindow = 'custom';
     zpSetActiveTimeBtn('custom');
     const btn = document.getElementById('zpCustomBtn');
-    if (btn) btn.title = `统计自 ${inp.value.replace('T', ' ')} 起`;
-    zpToggleCustomPop(false);
+    if (btn) {
+      const fromTxt = inp.value.replace('T', ' ');
+      btn.title = endTs
+        ? `统计 ${fromTxt} 至 ${endInp.value.replace('T', ' ')}`
+        : `统计自 ${fromTxt} 起`;
+    }
+    if (!keepOpen) zpToggleCustomPop(false);
     loadData();
   }
   function zpClearCustomRange() {
     state.customStart = null;
+    state.customEnd = null;
     state.timeWindow = '1';
     zpSetActiveTimeBtn('1');
+    const startInp = document.getElementById('zpCustomStart');
+    if (startInp) startInp.value = '';
+    const endInp = document.getElementById('zpCustomEnd');
+    if (endInp) endInp.value = '';
     const btn = document.getElementById('zpCustomBtn');
-    if (btn) btn.title = '自定义起点（精确到小时）';
+    if (btn) btn.title = '自定义起止时间（精确到小时）';
     zpToggleCustomPop(false);
     loadData();
   }
@@ -12562,11 +13146,15 @@
     });
     // 自定义时间范围面板（系统时区，精确到小时）
     const customApply = document.getElementById('zpCustomApply');
-    if (customApply) customApply.addEventListener('click', zpApplyCustomRange);
-    // 选好日期时间即刷新，不必再点「应用」（面板里的「应用」仍保留）
+    if (customApply) customApply.addEventListener('click', () => zpApplyCustomRange(false));
+    // 选好日期时间即刷新，不必再点「应用」；面板保持打开，方便继续改另一个时间
     const customInput = document.getElementById('zpCustomStart');
     if (customInput) customInput.addEventListener('change', () => {
-      if (customInput.value) zpApplyCustomRange();
+      if (customInput.value) zpApplyCustomRange(true);
+    });
+    const customEndInput = document.getElementById('zpCustomEnd');
+    if (customEndInput) customEndInput.addEventListener('change', () => {
+      if (customInput && customInput.value) zpApplyCustomRange(true);
     });
     const customClear = document.getElementById('zpCustomClear');
     if (customClear) customClear.addEventListener('click', zpClearCustomRange);
@@ -12629,6 +13217,27 @@
       railTgl.addEventListener('click', () => {
         rail.classList.toggle('collapsed');
         localStorage.setItem('xyRailCollapsed', rail.classList.contains('collapsed') ? '1' : '0');
+        applyNavFilter();
+      });
+    }
+    // --- Phase 1：左栏底部热键浮层 ---
+    const btnHk = document.getElementById('btnRailHotkeys');
+    const popHk = document.getElementById('railHkPop');
+    if (btnHk && popHk) {
+      const setHkOpen = (open) => {
+        popHk.hidden = !open;
+        btnHk.setAttribute('aria-expanded', open ? 'true' : 'false');
+      };
+      btnHk.addEventListener('click', e => {
+        e.stopPropagation();
+        setHkOpen(popHk.hidden);
+      });
+      popHk.addEventListener('click', e => e.stopPropagation());
+      document.addEventListener('click', () => {
+        if (!popHk.hidden) setHkOpen(false);
+      });
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !popHk.hidden) setHkOpen(false);
       });
     }
 
@@ -12655,15 +13264,18 @@
       { key: 'kaiti',   name: '楷体',    stack: '"KaiTi", "STKaiti", serif' },
     ];
     const APPR_SCALES = [
-      { key: '0.9',  name: '紧凑 90%' },
-      { key: '1',    name: '标准 100%' },
-      { key: '1.1',  name: '大 110%' },
-      { key: '1.25', name: '特大 125%' },
+      { key: '0.85', name: '极小 85%' },
+      { key: '1',    name: '紧凑 100%' },
+      { key: '1.1',  name: '偏小 110%' },
+      { key: '1.25', name: '默认 125%' },
+      { key: '1.4',  name: '大 140%' },
+      { key: '1.55', name: '特大 155%' },
+      { key: '1.75', name: '超大 175%' },
     ];
     const APPR_THEME_IDS = APPR_THEMES.map(t => t.id);
     const APPR_DEFAULTS = {
       theme: 'dark', lastDarkTheme: 'dark', lastLightTheme: 'light',
-      fontFamily: 'default', fontScale: '1', bgImage: '', bgOpacity: 100,
+      fontFamily: 'default', fontScale: '1.25', bgImage: '', bgOpacity: 100,
       bgBrightness: 100, bgZoom: 100, bgX: 0, bgY: 0,
       cardOpacity: 100, cardBlur: 0
     };
@@ -12702,7 +13314,8 @@
       if (APPR_THEME_IDS.indexOf(src.lastDarkTheme) >= 0) out.lastDarkTheme = src.lastDarkTheme;
       if (APPR_THEME_IDS.indexOf(src.lastLightTheme) >= 0) out.lastLightTheme = src.lastLightTheme;
       if (APPR_FONTS.some(f => f.key === src.fontFamily)) out.fontFamily = src.fontFamily;
-      if (APPR_SCALES.some(s => s.key === String(src.fontScale))) out.fontScale = String(src.fontScale);
+      if (src.fontScale === '0.9') out.fontScale = '0.9';
+      else if (APPR_SCALES.some(s => s.key === String(src.fontScale))) out.fontScale = String(src.fontScale);
       const image = typeof src.bgImage === 'string' && src.bgImage.indexOf('data:image/jpeg;base64,') === 0 && src.bgImage.length <= 3500000 ? src.bgImage : '';
       out.bgImage = image;
       const bounded = (key, low, high) => {
@@ -12842,12 +13455,39 @@
       markApprActive(document.getElementById('apprFontSeg'), 'data-font', f.key);
       if (persist !== false) apprMarkChanged(['fontFamily']);
     }
+    const APPR_DENSITIES = [
+      { key: '0.82', name: '紧凑' },
+      { key: '1', name: '舒展' },
+      { key: '1.18', name: '展廊' }
+    ];
+    const APPR_TOTEMS = [
+      { key: '0.26', name: '柔' },
+      { key: '0.48', name: '显' },
+      { key: '0', name: '关' }
+    ];
     function applyApprScale(key, persist) {
-      const s = APPR_SCALES.filter(x => x.key === key)[0] || APPR_SCALES[1];
+      const resolved = key === '0.9' ? { key: '0.9', name: '90%' } : (APPR_SCALES.filter(x => x.key === key)[0] || APPR_SCALES[3]);
+      const s = resolved;
       document.documentElement.style.setProperty('--xy-zoom', s.key);
       apprState.fontScale = s.key;
       markApprActive(document.getElementById('apprScaleSeg'), 'data-scale', s.key);
       if (persist !== false) apprMarkChanged(['fontScale']);
+    }
+    function applyApprDensity(key, persist) {
+      const d = APPR_DENSITIES.filter(x => x.key === String(key))[0] || APPR_DENSITIES[1];
+      document.documentElement.style.setProperty('--p-density', d.key);
+      markApprActive(document.getElementById('apprDensitySeg'), 'data-density', d.key);
+      if (persist !== false) {
+        try { localStorage.setItem('xyLayoutDensity', d.key); } catch (e) {}
+      }
+    }
+    function applyApprTotemAlpha(key, persist) {
+      const t = APPR_TOTEMS.filter(x => x.key === String(key))[0] || APPR_TOTEMS[0];
+      document.documentElement.style.setProperty('--totem-alpha', t.key);
+      markApprActive(document.getElementById('apprTotemSeg'), 'data-totem', t.key);
+      if (persist !== false) {
+        try { localStorage.setItem('xyTotemAlpha', t.key); } catch (e) {}
+      }
     }
 
     // ---- 背景图 ----
@@ -12977,6 +13617,26 @@
           sseg.appendChild(b);
         });
       }
+      const dseg = document.getElementById('apprDensitySeg');
+      if (dseg && !dseg.children.length) {
+        APPR_DENSITIES.forEach(d => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.setAttribute('data-density', d.key);
+          b.textContent = d.name;
+          b.addEventListener('click', () => applyApprDensity(d.key, true));
+          dseg.appendChild(b);
+        });
+      }
+      const tseg = document.getElementById('apprTotemSeg');
+      if (tseg && !tseg.children.length) {
+        APPR_TOTEMS.forEach(t => {
+          const b = document.createElement('button');
+          b.type = 'button'; b.setAttribute('data-totem', t.key);
+          b.textContent = t.name;
+          b.addEventListener('click', () => applyApprTotemAlpha(t.key, true));
+          tseg.appendChild(b);
+        });
+      }
     }
 
     buildApprControls();
@@ -12984,6 +13644,8 @@
     applyApprTheme(apprThemeId(), true, false); // 先用本地缓存首帧应用，配置文件随后优先对齐
     applyApprFont(apprState.fontFamily, false);
     applyApprScale(apprState.fontScale, false);
+    try { applyApprDensity(localStorage.getItem('xyLayoutDensity') || '1', false); } catch (e) { applyApprDensity('1', false); }
+    try { applyApprTotemAlpha(localStorage.getItem('xyTotemAlpha') || '0.26', false); } catch (e) { applyApprTotemAlpha('0.26', false); }
     applyApprBg();
     applyApprCards();
     apprLoadConfig();
@@ -13201,6 +13863,56 @@
       .catch(() => { /* 旧版后端没有这条路由：静默即可，不影响使用 */ });
   }
 
+  function mountPageTotems() {
+    const tpl = (
+      '<defs>' +
+        '<g id="__P__fig">' +
+          '<path fill="var(--totem-d, #8c7e70)" d="M42.2 50.1 L56.7 50.1 Q58.4 50.1 59.8 51.8 L74.7 71.2 C69.9 75.6 69.4 84 73.8 89.7 L59.8 108.2 Q58.4 109.9 56.7 109.9 L42.2 109.9 Q40 109.9 41.3 107.7 L62.4 81.8 Q64.2 80 62.4 78.2 L41.3 52.3 Q40 50.1 42.2 50.1 Z"/>' +
+          '<path fill="var(--totem-fold, #b55814)" d="M91.9 64.2 L109.5 64.2 L98.5 77.8 Q97.2 79.6 97.2 82.2 L97.2 107.7 Q97.2 109.9 95 109.9 L83.5 109.9 Q81.3 109.9 81.3 107.7 L81.3 91.9 Q81.3 88.8 79.1 86.6 L76 83.5 Q73.8 81.3 76 78.7 Z"/>' +
+          '<path fill="var(--totem-p, #e88b2d)" d="M91.9 64.2 L109.5 64.2 L98.5 77.8 Q97.2 79.6 97.2 82.2 L97.2 95 C91.9 88.8 85.3 81.3 80 77.4 Q77.4 76.5 75.6 81.8 Q74.7 80 76 78.7 Z"/>' +
+          '<path fill="var(--totem-cap, var(--totem-p, #f5a649))" d="M104.2 50.1 L118.7 50.1 Q120.9 50.1 119.2 52.3 L112.6 60.2 L95 60.2 L101.6 51.8 Q102.9 50.1 104.2 50.1 Z"/>' +
+          '<path fill="none" stroke="var(--bg, #f6efe2)" stroke-width="1.1" stroke-opacity="0.6" d="M41.4 51.5L42.3 50.1M44.2 55L47.3 50.1M46.9 58.6L52.2 50.1M49.6 62.1L57.2 50.1M52.4 65.7L60.3 53M55.1 69.3L63.1 56.5M57.8 72.8L65.8 60M60.5 76.4L68.6 63.5M44.5 109.9L63 80.3M63.3 80L71.4 67M49.5 109.9L74.1 70.5M54.4 109.9L71.2 83.1M64.9 101.1L73.1 87.9"/>' +
+        '</g>' +
+        '<clipPath id="__P__st0"><polygon points="-1160.2,366.3 -206.3,-1160.2 564.4,-678.6 -389.4,847.9"/></clipPath>' +
+        '<clipPath id="__P__st1"><polygon points="-386,850.1 567.8,-676.4 1320.2,-206.3 366.3,1320.2"/></clipPath>' +
+      '</defs>' +
+      '<path fill="none" stroke="var(--totem-p, #e88b2d)" stroke-width="1.5" stroke-opacity="0.6" d="M33.3 33.3A66 66 0 0 1 139.8 107.9"/>' +
+      '<path fill="none" stroke="var(--totem-p, #e88b2d)" stroke-width="1.3" stroke-opacity="0.5" d="M117.9 134.1A66 66 0 0 1 16.2 62.9"/>' +
+      '<path fill="none" stroke="var(--totem-d, #8c7e70)" stroke-width="1.1" stroke-opacity="0.4" d="M70.6 26.8A54 54 0 0 1 114.7 121.4"/>' +
+      '<path fill="none" stroke="var(--totem-d, #8c7e70)" stroke-width="0.9" stroke-opacity="0.3" stroke-dasharray="5 4" d="M89.4 133.2A54 54 0 0 1 45.3 38.6"/>' +
+      '<line x1="149" y1="80" x2="157" y2="80" stroke="var(--totem-p, #e88b2d)" stroke-width="1.5" stroke-opacity="0.72"/>' +
+      '<line x1="139.8" y1="114.5" x2="143.7" y2="116.8" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="114.5" y1="139.8" x2="116.8" y2="143.7" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="80" y1="149" x2="80" y2="157" stroke="var(--totem-p, #e88b2d)" stroke-width="1.5" stroke-opacity="0.72"/>' +
+      '<line x1="45.5" y1="139.8" x2="43.3" y2="143.7" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="20.2" y1="114.5" x2="16.3" y2="116.8" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="11" y1="80" x2="3" y2="80" stroke="var(--totem-p, #e88b2d)" stroke-width="1.5" stroke-opacity="0.72"/>' +
+      '<line x1="20.2" y1="45.5" x2="16.3" y2="43.2" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="45.5" y1="20.2" x2="43.2" y2="16.3" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="80" y1="11" x2="80" y2="3" stroke="var(--totem-p, #e88b2d)" stroke-width="1.5" stroke-opacity="0.72"/>' +
+      '<line x1="114.5" y1="20.2" x2="116.8" y2="16.3" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<line x1="139.8" y1="45.5" x2="143.7" y2="43.2" stroke="var(--totem-d, #8c7e70)" stroke-width="1" stroke-opacity="0.72"/>' +
+      '<g transform="translate(115 24) rotate(32)" fill="var(--totem-p, #e89236)"><rect x="-6.5" y="-3.2" width="13" height="2.4" rx="0.8"/><rect x="-6.5" y="0.8" width="13" height="2.4" rx="0.8"/></g>' +
+      '<g transform="translate(45 136) rotate(212)" fill="var(--totem-p, #e89236)"><rect x="-6.5" y="-3.2" width="13" height="2.4" rx="0.8"/><rect x="-6.5" y="0.8" width="13" height="2.4" rx="0.8"/></g>' +
+      '<g clip-path="url(#__P__st0)"><use href="#__P__fig" transform="translate(0 0)"/></g>' +
+      '<g clip-path="url(#__P__st1)"><use href="#__P__fig" transform="translate(2.7 -4.3)"/></g>' +
+      '<g stroke="var(--totem-p, #e88b2d)" stroke-width="1.25" stroke-opacity="0.9" fill="none"><circle cx="80" cy="14" r="2.6"/><line x1="74.5" y1="14" x2="85.5" y2="14"/><line x1="80" y1="8.5" x2="80" y2="19.5"/></g>' +
+      '<g stroke="var(--totem-p, #e88b2d)" stroke-width="1.25" stroke-opacity="0.9" fill="none"><circle cx="146" cy="80" r="2.6"/><line x1="140.5" y1="80" x2="151.5" y2="80"/><line x1="146" y1="74.5" x2="146" y2="85.5"/></g>' +
+      '<g stroke="var(--totem-p, #e88b2d)" stroke-width="1.25" stroke-opacity="0.9" fill="none"><circle cx="80" cy="146" r="2.6"/><line x1="74.5" y1="146" x2="85.5" y2="146"/><line x1="80" y1="140.5" x2="80" y2="151.5"/></g>' +
+      '<g stroke="var(--totem-p, #e88b2d)" stroke-width="1.25" stroke-opacity="0.9" fill="none"><circle cx="14" cy="80" r="2.6"/><line x1="8.5" y1="80" x2="19.5" y2="80"/><line x1="14" y1="74.5" x2="14" y2="85.5"/></g>' +
+      '<polygon fill="var(--totem-p, #e89236)" points="124,25 147,12 135,35"/>'
+    );
+    document.querySelectorAll('.page .page-head').forEach((head, idx) => {
+      if (head.querySelector('.xy-head-totem')) return;
+      const wrap = document.createElement('div');
+      wrap.className = 'xy-head-totem';
+      wrap.setAttribute('aria-hidden', 'true');
+      const p = 'pt-' + idx + '-';
+      wrap.innerHTML = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160" fill="none">' + tpl.replace(/__P__/g, p) + '</svg>';
+      head.appendChild(wrap);
+    });
+  }
+
   // --- 启动初始化 ---
   window.addEventListener('DOMContentLoaded', () => {
     initPanelStates();
@@ -13215,6 +13927,8 @@
     state._liveRequested = true;
     // 3. 预取工具箱状态（翻译页热键 / 服务页引擎状态）
     fetchToolboxStatus();
+    // 3a. Phase 1：挂载页头 T4 动态图腾水印
+    mountPageTotems();
     // 3b. 功能模块：先按本地/默认集应用显隐，远端配置异步到达后再校正
     initModules();
     // 4. 路由处理（含 hashchange 监听）

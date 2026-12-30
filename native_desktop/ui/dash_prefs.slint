@@ -1,0 +1,460 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct DashSourceOption {
+    id: string,
+    name: string,
+    status: string,
+    level: int,
+    usage: string,
+    selected: bool,
+}
+
+export struct DashCalDay {
+    label: string,
+    date-key: string,
+    in-month: bool,
+    is-start: bool,
+    is-end: bool,
+    in-range: bool,
+}
+
+export struct DashPriceRow {
+    model: string,
+    input: string,
+    output: string,
+    cache-hit: string,
+    status: string,
+    is-custom: bool,
+}
+
+export global DashPrefsState {
+    // Custom time range panel (click-to-pick calendar & hours).
+    in-out property <bool> custom-open: false;
+    in-out property <string> custom-start;
+    in-out property <string> custom-end;
+    in property <string> custom-error;
+    in property <string> custom-summary;
+    in property <bool> custom-active: false;
+    in property <string> cal-month-label: "2026 年 12 月";
+    in property <[DashCalDay]> cal-days;
+    in property <int> cal-target: 0;
+    in property <int> cal-start-hour: 0;
+    in property <int> cal-end-hour: -1;
+    in property <string> cal-start-btn: "开始：--";
+    in property <string> cal-end-btn: "结束：至今";
+    callback toggle-custom();
+    callback apply-custom(string, string);
+    callback clear-custom();
+    callback cal-shift-month(int);
+    callback cal-select-target(int);
+    callback cal-pick-day(string);
+    callback cal-pick-hour(int);
+    callback cal-set-end-now();
+    callback cal-apply-preset(int);
+
+    // Source multi-select panel (12 fixed sources).
+    in-out property <bool> sources-open: false;
+    in property <int> sources-selected: 12;
+    in property <int> sources-total: 12;
+    in property <[DashSourceOption]> source-options;
+    callback toggle-sources-open();
+    callback toggle-source(string);
+    callback set-all-sources(bool);
+
+    // Monthly budget editor inside BudgetCard.
+    in-out property <bool> budget-open: false;
+    in-out property <string> budget-input;
+    in property <string> budget-error;
+    in property <bool> budget-has: false;
+    in property <bool> budget-over: false;
+    in property <string> budget-pct-text;
+    callback toggle-budget-open();
+    callback save-budget(string);
+    callback clear-budget();
+
+    // Model pricing editor panel.
+    in-out property <bool> pricing-open: false;
+    in-out property <string> pricing-query;
+    in property <string> pricing-error;
+    in property <int> pricing-custom-count: 0;
+    in property <[DashPriceRow]> pricing-rows;
+    callback toggle-pricing-open();
+    callback filter-pricing();
+    callback save-price(string, string, string, string);
+    callback reset-price(string);
+}
+
+component PrefBtn inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> checkable: false;
+    in property <bool> checked: false;
+    callback clicked;
+    function press() { if root.enabled { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.label != "" ? root.label : root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: txt.preferred-width + 16px;
+    preferred-width: self.min-width;
+    height: 26px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 6px;
+    border-width: 1px;
+    border-color: keys.has-focus || root.checked ? Theme.acc : Theme.hair;
+    background: root.checked ? Theme.acc-soft : root.enabled && tap.has-hover ? Theme.s3 : Theme.s2;
+    opacity: root.enabled ? 1 : 0.5;
+    txt := Text {
+        text: root.text;
+        color: root.checked ? Theme.acc-tx : Theme.tx;
+        font-size: 11px;
+        font-weight: root.checked ? 600 : 400;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.press(); return accept; }
+            return reject;
+        }
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.press(); } }
+}
+
+component PrefPill inherits Rectangle {
+    in property <string> text;
+    in property <int> level: 0;
+    height: 20px;
+    min-width: lbl.preferred-width + 12px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    border-width: root.level == -1 ? 1px : 0px;
+    border-color: Theme.acc;
+    background: root.level == 1 ? Theme.s3 : root.level == -1 ? Theme.acc-soft : Theme.s2;
+    lbl := Text {
+        text: root.text;
+        color: root.level == 1 ? Theme.ok : root.level == -1 ? Theme.acc-tx : Theme.tx2;
+        font-size: 10px;
+        font-weight: 600;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component DashCustomRangePanel inherits Rectangle {
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.hair;
+    background: Theme.s1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "选择起止日期与整点小时（本机时区）"; color: Theme.tx; font-size: 13px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            PrefBtn { text: "近6小时"; label: "最近 6 小时"; clicked => { DashPrefsState.cal-apply-preset(6); } }
+            PrefBtn { text: "近24小时"; label: "最近 24 小时"; clicked => { DashPrefsState.cal-apply-preset(24); } }
+            PrefBtn { text: "近3天"; label: "最近 3 天"; clicked => { DashPrefsState.cal-apply-preset(72); } }
+            PrefBtn { text: "近7天"; label: "最近 7 天"; clicked => { DashPrefsState.cal-apply-preset(168); } }
+            PrefBtn { text: "收起"; label: "收起自定义时间面板"; clicked => { DashPrefsState.toggle-custom(); } }
+        }
+        HorizontalLayout {
+            spacing: 12px;
+            // Left: Visual Month Calendar (Mon-Sun, 6 rows x 7 cols)
+            VerticalLayout {
+                width: 248px;
+                spacing: 4px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    PrefBtn { text: "‹"; label: "上一月"; clicked => { DashPrefsState.cal-shift-month(-1); } }
+                    Text { text: DashPrefsState.cal-month-label; color: Theme.tx; font-size: 12px; font-weight: 700; horizontal-alignment: center; vertical-alignment: center; horizontal-stretch: 1; }
+                    PrefBtn { text: "›"; label: "下一月"; clicked => { DashPrefsState.cal-shift-month(1); } }
+                }
+                HorizontalLayout {
+                    spacing: 2px;
+                    for dow in ["一", "二", "三", "四", "五", "六", "日"]: Text {
+                        text: dow; color: Theme.tx2; font-size: 10.5px; font-weight: 600;
+                        horizontal-stretch: 1; horizontal-alignment: center; height: 18px; vertical-alignment: center;
+                    }
+                }
+                for row-idx in [0, 1, 2, 3, 4, 5]: HorizontalLayout {
+                    spacing: 2px;
+                    for col-idx in [0, 1, 2, 3, 4, 5, 6]: Rectangle {
+                        property <int> idx: row-idx * 7 + col-idx;
+                        property <bool> valid: idx < DashPrefsState.cal-days.length;
+                        property <DashCalDay> cell: self.valid ? DashPrefsState.cal-days[idx] : { label: "", date-key: "", in-month: false, is-start: false, is-end: false, in-range: false };
+                        horizontal-stretch: 1;
+                        height: 24px;
+                        border-radius: 5px;
+                        border-width: (self.cell.is-start || self.cell.is-end) ? 1px : 0px;
+                        border-color: Theme.acc;
+                        background: (self.cell.is-start || self.cell.is-end) ? Theme.acc
+                            : self.cell.in-range ? Theme.acc-soft
+                            : (self.valid && day-tap.has-hover) ? Theme.s3 : Theme.s2;
+                        opacity: self.cell.in-month ? 1.0 : 0.42;
+                        Text {
+                            text: parent.cell.label;
+                            color: (parent.cell.is-start || parent.cell.is-end) ? Theme.bg : Theme.tx;
+                            font-size: 11px;
+                            font-weight: (parent.cell.is-start || parent.cell.is-end) ? 700 : 400;
+                            width: parent.width; height: parent.height;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        day-tap := TouchArea {
+                            enabled: parent.valid && parent.cell.date-key != "";
+                            mouse-cursor: pointer;
+                            clicked => { DashPrefsState.cal-pick-day(parent.cell.date-key); }
+                        }
+                    }
+                }
+            }
+            // Right: Start/End targets + Hour picker + Actions
+            VerticalLayout {
+                horizontal-stretch: 1;
+                spacing: 8px;
+                HorizontalLayout {
+                    spacing: 6px;
+                    PrefBtn { text: DashPrefsState.cal-start-btn; label: "选择开始日期与小时"; checkable: true; checked: DashPrefsState.cal-target == 0; clicked => { DashPrefsState.cal-select-target(0); } }
+                    PrefBtn { text: DashPrefsState.cal-end-btn; label: "选择结束日期与小时"; checkable: true; checked: DashPrefsState.cal-target == 1; clicked => { DashPrefsState.cal-select-target(1); } }
+                    PrefBtn { text: "设为至今"; label: "结束时间设为至今"; clicked => { DashPrefsState.cal-set-end-now(); } }
+                }
+                Text { text: DashPrefsState.cal-target == 0 ? "点选「开始」整点小时：" : "点选「结束」整点小时："; color: Theme.tx2; font-size: 11px; }
+                VerticalLayout {
+                    spacing: 3px;
+                    HorizontalLayout {
+                        spacing: 3px;
+                        for hh in [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]: Rectangle {
+                            property <int> active-h: DashPrefsState.cal-target == 0 ? DashPrefsState.cal-start-hour : DashPrefsState.cal-end-hour;
+                            horizontal-stretch: 1; height: 24px; border-radius: 5px;
+                            border-width: 1px; border-color: active-h == hh ? Theme.acc : Theme.hair;
+                            background: active-h == hh ? Theme.acc-soft : (htop.has-hover ? Theme.s3 : Theme.s2);
+                            Text {
+                                text: (hh < 10 ? "0" : "") + hh;
+                                color: active-h == hh ? Theme.acc-tx : Theme.tx;
+                                font-size: 11px; font-weight: active-h == hh ? 700 : 400;
+                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            htop := TouchArea { mouse-cursor: pointer; clicked => { DashPrefsState.cal-pick-hour(hh); } }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 3px;
+                        for hh in [12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]: Rectangle {
+                            property <int> active-h: DashPrefsState.cal-target == 0 ? DashPrefsState.cal-start-hour : DashPrefsState.cal-end-hour;
+                            horizontal-stretch: 1; height: 24px; border-radius: 5px;
+                            border-width: 1px; border-color: active-h == hh ? Theme.acc : Theme.hair;
+                            background: active-h == hh ? Theme.acc-soft : (hbot.has-hover ? Theme.s3 : Theme.s2);
+                            Text {
+                                text: "" + hh;
+                                color: active-h == hh ? Theme.acc-tx : Theme.tx;
+                                font-size: 11px; font-weight: active-h == hh ? 700 : 400;
+                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            hbot := TouchArea { mouse-cursor: pointer; clicked => { DashPrefsState.cal-pick-hour(hh); } }
+                        }
+                    }
+                }
+                if DashPrefsState.custom-error != "": Rectangle {
+                    border-radius: 6px; border-width: 1px; border-color: Theme.acc; background: Theme.acc-soft;
+                    HorizontalLayout {
+                        padding: 6px;
+                        Text { text: DashPrefsState.custom-error; color: Theme.acc-tx; font-size: 11px; wrap: word-wrap; horizontal-stretch: 1; }
+                    }
+                }
+                Rectangle { vertical-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 6px;
+                    Text { text: "仅本次会话生效，不写入配置文件。"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    PrefBtn { text: "清除"; label: "清除自定义时间并回到今日"; clicked => { DashPrefsState.clear-custom(); } }
+                    PrefBtn { text: "应用"; label: "应用自定义时间范围"; checked: true; clicked => { DashPrefsState.apply-custom(DashPrefsState.custom-start, DashPrefsState.custom-end); } }
+                }
+            }
+        }
+    }
+}
+
+export component DashSourcesPanel inherits Rectangle {
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.hair;
+    background: Theme.s1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "统计来源 " + DashPrefsState.sources-selected + " / " + DashPrefsState.sources-total; color: Theme.tx; font-size: 13px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            PrefBtn { text: "全选"; label: "全选统计来源"; clicked => { DashPrefsState.set-all-sources(true); } }
+            PrefBtn { text: "清空"; label: "清空统计来源"; clicked => { DashPrefsState.set-all-sources(false); } }
+            PrefBtn { text: "收起"; label: "收起统计来源面板"; clicked => { DashPrefsState.toggle-sources-open(); } }
+        }
+        Text {
+            text: "影响总 Token、新输入/输出、命中率、模型占比“全部合并”、热力图、预算与 Agent 卡；费用卡不受影响。来源记录可能重叠，未跨来源去重。";
+            color: Theme.tx2; font-size: 11px; wrap: word-wrap;
+        }
+        ScrollView {
+            height: 210px;
+            VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                padding-right: 6px;
+                for opt in DashPrefsState.source-options: Rectangle {
+                    accessible-role: button;
+                    accessible-label: opt.name + " " + opt.status;
+                    accessible-checkable: true;
+                    accessible-checked: opt.selected;
+                    accessible-action-default => { DashPrefsState.toggle-source(opt.id); }
+                    height: 32px;
+                    border-radius: 6px;
+                    border-width: 1px;
+                    border-color: opt.selected ? Theme.acc : Theme.hair;
+                    background: opt.selected ? Theme.acc-soft : tap.has-hover ? Theme.s3 : Theme.s2;
+                    HorizontalLayout {
+                        padding-left: 10px; padding-right: 10px; spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 16px; height: 16px; border-radius: 4px;
+                                border-width: 1px;
+                                border-color: opt.selected ? Theme.acc : Theme.hair;
+                                background: opt.selected ? Theme.acc : Theme.s1;
+                                if opt.selected: Text { text: "√"; color: Theme.bg; font-size: 11px; font-weight: 800; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+                            }
+                        }
+                        Text { text: opt.name; color: Theme.tx; font-size: 12px; font-weight: opt.selected ? 600 : 400; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                        Text { text: opt.usage; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; PrefPill { text: opt.status; level: opt.level; } }
+                    }
+                    tap := TouchArea { mouse-cursor: pointer; clicked => { DashPrefsState.toggle-source(opt.id); } }
+                }
+            }
+        }
+    }
+}
+
+export component DashBudgetEditor inherits Rectangle {
+    border-radius: 7px;
+    border-width: 1px;
+    border-color: Theme.hair;
+    background: Theme.s2;
+    VerticalLayout {
+        padding: 8px;
+        spacing: 6px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "月预算 USD"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+            LineEdit {
+                horizontal-stretch: 1;
+                min-width: 72px;
+                text <=> DashPrefsState.budget-input;
+                placeholder-text: "例如 300";
+                accepted => { DashPrefsState.save-budget(self.text); }
+            }
+            PrefBtn { text: "保存"; label: "保存月度预算"; checked: true; clicked => { DashPrefsState.save-budget(DashPrefsState.budget-input); } }
+            PrefBtn { text: "清除"; label: "清除月度预算"; clicked => { DashPrefsState.clear-budget(); } }
+        }
+        if DashPrefsState.budget-error != "": Text {
+            text: DashPrefsState.budget-error;
+            color: Theme.acc-tx;
+            font-size: 11px;
+            wrap: word-wrap;
+        }
+    }
+}
+
+export component DashPricingPanel inherits Rectangle {
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.hair;
+    background: Theme.s1;
+    VerticalLayout {
+        padding: 12px;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 6px;
+            Text { text: "模型单价（美元 / 百万 Token）"; color: Theme.tx; font-size: 13px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+            PrefPill { text: "已自定义 " + DashPrefsState.pricing-custom-count; level: DashPrefsState.pricing-custom-count > 0 ? -1 : 0; }
+            PrefBtn { text: "收起"; label: "收起模型单价面板"; clicked => { DashPrefsState.toggle-pricing-open(); } }
+        }
+        Text {
+            text: "查价顺序：自定义（去空格完全匹配）→ 内置表 → 无价格（不套默认价、不联网同步）。支持 0 价，拒绝负数与非数字。";
+            color: Theme.tx2; font-size: 11px; wrap: word-wrap;
+        }
+        LineEdit {
+            placeholder-text: "搜索模型名称…";
+            text <=> DashPrefsState.pricing-query;
+            edited => { DashPrefsState.filter-pricing(); }
+        }
+        if DashPrefsState.pricing-error != "": Rectangle {
+            border-radius: 6px; border-width: 1px; border-color: Theme.acc; background: Theme.acc-soft;
+            HorizontalLayout {
+                padding: 7px;
+                Text { text: DashPrefsState.pricing-error; color: Theme.acc-tx; font-size: 11px; wrap: word-wrap; horizontal-stretch: 1; }
+            }
+        }
+        Rectangle {
+            height: 24px; border-radius: 5px; background: Theme.s2;
+            HorizontalLayout {
+                padding-left: 8px; padding-right: 8px; spacing: 5px;
+                Text { text: "模型"; horizontal-stretch: 1; min-width: 90px; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                Text { text: "输入"; width: 58px; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "输出"; width: 58px; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "命中"; width: 58px; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "来源"; width: 48px; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                Text { text: "操作"; width: 102px; color: Theme.tx2; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        if DashPrefsState.pricing-rows.length == 0: Text {
+            text: "暂无匹配的模型（仅列出当前数据中出现的模型与已自定义模型）";
+            color: Theme.tx2; font-size: 12px;
+        }
+        if DashPrefsState.pricing-rows.length > 0: ScrollView {
+            height: 240px;
+            VerticalLayout {
+                alignment: start;
+                spacing: 4px;
+                padding-right: 6px;
+                for row in DashPrefsState.pricing-rows: Rectangle {
+                    min-height: 38px; border-radius: 6px; background: Theme.s2;
+                    HorizontalLayout {
+                        padding-left: 8px; padding-right: 8px; padding-top: 3px; padding-bottom: 3px; spacing: 5px;
+                        Text { text: row.model; horizontal-stretch: 1; min-width: 90px; color: Theme.tx; font-size: 12px; font-weight: 600; vertical-alignment: center; overflow: elide; }
+                        in-edit := LineEdit { width: 58px; text: row.input; placeholder-text: "输入"; }
+                        out-edit := LineEdit { width: 58px; text: row.output; placeholder-text: "输出"; }
+                        hit-edit := LineEdit { width: 58px; text: row.cache-hit; placeholder-text: "命中"; }
+                        VerticalLayout {
+                            width: 48px; alignment: center;
+                            PrefPill { text: row.status; level: row.is-custom ? -1 : 0; }
+                        }
+                        HorizontalLayout {
+                            width: 102px; spacing: 4px; alignment: center;
+                            PrefBtn {
+                                text: "保存";
+                                label: "保存 " + row.model + " 单价";
+                                clicked => { DashPrefsState.save-price(row.model, in-edit.text, out-edit.text, hit-edit.text); }
+                            }
+                            PrefBtn {
+                                text: "恢复";
+                                label: "恢复 " + row.model + " 默认单价";
+                                enabled: row.is-custom;
+                                clicked => { DashPrefsState.reset-price(row.model); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

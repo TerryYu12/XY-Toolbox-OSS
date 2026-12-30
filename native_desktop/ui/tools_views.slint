@@ -1,0 +1,974 @@
+import { ScrollView, LineEdit, TextEdit, ComboBox, CheckBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import { Entry } from "agent_views.slint";
+
+component Surface inherits Rectangle {
+    background: Theme.s1;
+    border-color: Theme.hair;
+    border-width: 1px;
+    border-radius: 14px;
+}
+
+component ToolButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> checked;
+    in property <bool> primary;
+    in property <bool> compact;
+    callback clicked();
+
+    function press() { if root.enabled { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: false;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: label.preferred-width + (root.compact ? 16px : 22px);
+    preferred-width: self.min-width;
+    height: root.compact ? 28px : 34px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: root.compact ? 14px : 9px;
+    border-width: 1px;
+    border-color: root.checked || root.primary || keys.has-focus ? Theme.acc : Theme.hair;
+    background: root.primary ? Theme.acc : root.checked ? Theme.acc-soft : tap.has-hover ? Theme.s3 : Theme.s2;
+    opacity: root.enabled ? 1 : 0.6;
+    label := Text {
+        text: root.text;
+        color: root.primary ? (Theme.key == "warp" ? Theme.bg : #FFFFFF) : root.checked ? Theme.acc-tx : Theme.tx;
+        font-size: root.compact ? 12px : 13px;
+        font-weight: root.checked || root.primary ? 700 : 500;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" || event.text == "\u{d}" {
+                root.press();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.press(); } }
+}
+
+component ToolTitle inherits Text {
+    color: Theme.tx;
+    font-weight: 700;
+    font-size: 15px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component ToolMeta inherits Text {
+    color: Theme.tx2;
+    font-size: 12px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component ToolRow inherits Rectangle {
+    in property <Entry> entry;
+    in property <bool> selected;
+    in property <bool> heading;
+    in property <bool> drives;
+    in property <bool> candidates;
+    in property <bool> snippets;
+    in property <bool> nodes;
+    private property <bool> capacity-known: root.drives && root.entry.availability >= 0 && root.entry.availability <= 100;
+    private property <bool> good: root.nodes && (root.entry.badge == "合格" || root.entry.badge == "双绿" || root.entry.badge == "四绿");
+    callback chosen();
+
+    accessible-role: list-item;
+    accessible-label: root.entry.title;
+    accessible-description: root.entry.sub;
+    accessible-item-selectable: !root.heading;
+    accessible-item-selected: !root.heading && root.selected;
+    accessible-action-default => { if !root.heading { root.chosen(); } }
+    forward-focus: keys;
+    height: root.heading ? 34px : root.drives ? 76px : root.snippets ? 84px : 60px;
+    border-radius: 10px;
+    clip: true;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected || keys.has-focus ? Theme.acc : Theme.hair;
+    background: root.heading ? Theme.s3 : root.selected ? Theme.acc-soft : tap.has-hover ? Theme.s3 : Theme.s1;
+
+    if !root.heading && root.selected: Rectangle {
+        x: 0px; y: 6px; width: 3.5px; height: parent.height - 12px;
+        border-radius: 2px; background: Theme.acc;
+    }
+    VerticalLayout {
+        padding: 8px; padding-left: (!root.heading && root.selected) ? 11px : 9px;
+        spacing: 3px;
+        HorizontalLayout {
+            spacing: 5px;
+            ToolTitle {
+                text: root.candidates && root.entry.active ? "已选 · " + root.entry.title : root.entry.title;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                font-size: 13px;
+                wrap: root.snippets ? word-wrap : no-wrap;
+                height: root.snippets ? 36px : 18px;
+            }
+            if root.good: VerticalLayout {
+                alignment: center;
+                Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.ok; }
+            }
+            if !root.drives && !root.snippets && root.entry.badge != "": ToolMeta {
+                text: root.entry.badge;
+                max-width: 88px;
+                color: root.good ? Theme.tx : Theme.acc-tx;
+            }
+        }
+        if !root.heading: ToolMeta {
+            text: root.capacity-known ? root.entry.sub + " · " + root.entry.availability + "% 可用"
+                : root.snippets && root.entry.badge != "" ? root.entry.badge + " · " + root.entry.sub : root.entry.sub;
+        }
+        if root.drives: ToolMeta { text: root.entry.badge; }
+        if root.capacity-known: HorizontalLayout {
+            alignment: start;
+            Rectangle {
+                width: 144px; height: 5px;
+                background: Theme.s3; border-radius: 2px;
+                Rectangle {
+                    x: 0px; y: 0px; height: 5px;
+                    width: 144px * root.entry.availability / 100;
+                    border-radius: 2px; background: Theme.acc;
+                }
+            }
+        }
+    }
+    keys := FocusScope {
+        enabled: !root.heading;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" || event.text == "\u{d}" {
+                root.chosen();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    tap := TouchArea {
+        enabled: !root.heading;
+        mouse-cursor: pointer;
+        clicked => { root.chosen(); }
+    }
+}
+
+component ToolRows inherits Surface {
+    in property <[Entry]> rows;
+    in property <string> selected-key;
+    in property <bool> drives;
+    in property <bool> candidates;
+    in property <bool> snapshots;
+    in property <bool> snippets;
+    in property <bool> nodes;
+    in property <bool> busy;
+    callback select-row(string, string, string, string);
+
+    VerticalLayout {
+        padding: 8px;
+        ScrollView {
+            vertical-stretch: 1;
+            horizontal-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 5px;
+                if root.rows.length == 0: ToolMeta {
+                    text: root.busy ? "正在读取…" : "没有可显示的记录";
+                    height: 32px;
+                }
+                for r in root.rows: ToolRow {
+                    entry: r;
+                    heading: root.snapshots && r.sub == "快照日期";
+                    selected: !self.heading && root.selected-key == r.key;
+                    drives: root.drives; candidates: root.candidates;
+                    snippets: root.snippets; nodes: root.nodes;
+                    chosen => { root.select-row(r.key, r.title, r.sub, r.detail); }
+                }
+            }
+        }
+    }
+}
+
+component ToolPager inherits HorizontalLayout {
+    in property <int> index;
+    in property <int> count;
+    in property <bool> ready;
+    callback utility(string, string);
+    spacing: 7px;
+    ToolButton { text: "上一页"; compact: true; enabled: root.ready && root.index > 0; clicked => { root.utility("prev", ""); } }
+    ToolMeta { text: "第 " + (root.index + 1) + " 页 · 共 " + root.count + " 项"; horizontal-stretch: 1; }
+    ToolButton { text: "下一页"; compact: true; enabled: root.ready && (root.index + 1) * 60 < root.count; clicked => { root.utility("next", ""); } }
+}
+
+export component NodesView inherits HorizontalLayout {
+    in property <[Entry]> panel-rows;
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-subtitle;
+    in property <string> panel-detail;
+    in property <string> tool-kind;
+    in property <int> tool-index;
+    in property <int> tool-total;
+    in property <bool> busy;
+    in property <bool> tools-ready;
+    in-out property <int> choice;
+    in-out property <int> tool-tab;
+    in-out property <string> tool-arg;
+    in-out property <string> query;
+    in-out property <bool> tool-confirm;
+    in-out property <string> node-good;
+    in-out property <string> node-bad;
+    in-out property <string> node-lanes;
+    callback refresh();
+    callback model-source-changed();
+    callback utility(string, string);
+    callback select-row(string, string, string, string);
+    callback structure-changed();
+    callback mode-changed();
+
+    private property <bool> drawer-open: true;
+    changed drawer-open => { root.structure-changed(); }
+
+    spacing: 12px;
+
+    // Left shaded sidebar (master list + segmented mode + search + compact status filters)
+    Rectangle {
+        preferred-width: 320px; min-width: 280px;
+        horizontal-stretch: root.drawer-open ? 0 : 1;
+        border-radius: 14px; background: Theme.s2;
+        border-width: 1px; border-color: Theme.hair;
+        VerticalLayout {
+            padding: 12px; spacing: 8px;
+            HorizontalLayout {
+                spacing: 4px;
+                for name[i] in ["批量巡检", "出口", "单 IP", "订阅参数"]: ToolButton {
+                    text: name; compact: true; checked: root.tool-tab == i; enabled: root.tools-ready;
+                    horizontal-stretch: 1;
+                    clicked => {
+                        if root.tool-tab != i {
+                            root.tool-tab = i;
+                            root.tool-confirm = false;
+                            root.tool-arg = "";
+                            root.mode-changed();
+                            if i == 0 { root.refresh(); } else if i == 3 { root.utility("env", ""); }
+                        }
+                    }
+                }
+            }
+            if root.tool-tab == 0: VerticalLayout {
+                spacing: 6px;
+                if root.choice != 8: HorizontalLayout {
+                    spacing: 6px;
+                    LineEdit {
+                        placeholder-text: "搜索已有检测记录";
+                        text <=> root.query; min-width: 0px; horizontal-stretch: 1;
+                        accepted => { if root.tools-ready { root.refresh(); } }
+                    }
+                    ToolButton { text: "筛选"; compact: true; enabled: root.tools-ready; clicked => { root.refresh(); } }
+                }
+                HorizontalLayout {
+                    spacing: 6px;
+                    LineEdit {
+                        placeholder-text: "订阅名（留空查全部）";
+                        text <=> root.tool-arg; min-width: 0px; horizontal-stretch: 1;
+                    }
+                    ToolButton { text: "巡检"; compact: true; primary: true; enabled: root.tools-ready; clicked => { root.utility("start", root.tool-arg); } }
+                    ToolButton { text: "停止"; compact: true; enabled: !root.busy; clicked => { root.utility("stop", ""); } }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for name[i] in ["全部", "合格", "观察", "不合格", "失败"]: ToolButton {
+                        text: name; compact: true; checked: root.choice == i; enabled: root.tools-ready; horizontal-stretch: 1;
+                        clicked => { if root.choice != i { root.choice = i; root.model-source-changed(); } }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 4px;
+                    for name[j] in ["双绿", "四绿", "标签不符", "历史轮次"]: ToolButton {
+                        text: name; compact: true; checked: root.choice == (j + 5); enabled: root.tools-ready; horizontal-stretch: 1;
+                        clicked => { if root.choice != (j + 5) { root.choice = (j + 5); root.model-source-changed(); } }
+                    }
+                }
+            }
+            if root.tool-total > 60: ToolPager {
+                index: root.tool-index; count: root.tool-total; ready: root.tools-ready;
+                utility(a, v) => { root.utility(a, v); }
+            }
+            ToolRows {
+                vertical-stretch: 1;
+                rows: root.panel-rows;
+                selected-key: root.panel-key;
+                snapshots: root.tool-tab == 0 && root.choice == 8 && root.tool-kind == "";
+                nodes: true;
+                busy: root.busy;
+                select-row(k, t, s, d) => { root.select-row(k, t, s, d); root.drawer-open = true; }
+            }
+        }
+    }
+
+    // Right inspector canvas
+    if root.drawer-open: Surface {
+        horizontal-stretch: 1;
+        VerticalLayout {
+            padding: 16px; spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                VerticalLayout {
+                    horizontal-stretch: 1; spacing: 2px;
+                    ToolTitle { text: root.panel-key == "" ? "选择节点查看纯度与地理位置分析" : root.panel-title; font-size: 17px; }
+                    if root.panel-subtitle != "": ToolMeta { text: root.panel-subtitle; color: Theme.acc-tx; }
+                }
+                if root.tool-tab == 0 && root.choice == 8: ToolButton {
+                    text: "刷新历史"; compact: true; enabled: root.tools-ready; clicked => { root.refresh(); }
+                }
+                if root.tool-tab == 0: ToolButton {
+                    text: "巡检进度"; compact: true; enabled: root.tools-ready; clicked => { root.utility("status", ""); }
+                }
+                if root.tool-tab == 0 && root.choice != 8 && root.tool-kind == "" && root.panel-key != "": ToolButton {
+                    text: "单节点重测"; compact: true; primary: true; enabled: root.tools-ready; clicked => { root.utility("retest", ""); }
+                }
+                if root.tool-tab == 0 && root.choice != 8 && root.tool-kind == "" && root.panel-key != "": ToolButton {
+                    text: "历史曲线"; compact: true; enabled: root.tools-ready; clicked => { root.utility("series", ""); }
+                }
+                if root.tool-tab == 0 && root.tool-kind == "series": ToolButton {
+                    text: "返回巡检结果"; compact: true; enabled: root.tools-ready; clicked => { root.refresh(); }
+                }
+                ToolButton { text: "收起详情"; compact: true; clicked => { root.drawer-open = false; } }
+            }
+            if root.tool-tab == 1: Surface {
+                background: Theme.s2;
+                HorizontalLayout {
+                    padding: 8px; spacing: 6px;
+                    for name[i] in ["检测出口", "DNS 检测", "代理评分", "直连评分", "共享人数"]: ToolButton {
+                        text: name; compact: true; enabled: root.tools-ready;
+                        clicked => { root.utility(["current", "dns", "cf", "direct-cf", "neighbors"][i], ""); }
+                    }
+                }
+            }
+            if root.tool-tab == 2: Surface {
+                background: Theme.s2;
+                HorizontalLayout {
+                    padding: 8px; spacing: 6px;
+                    LineEdit { placeholder-text: "输入 IP 或域名"; text <=> root.tool-arg; min-width: 0px; horizontal-stretch: 1; }
+                    ToolButton { text: "查询 IP"; primary: true; enabled: root.tools-ready && root.tool-arg != ""; clicked => { root.utility("ip", root.tool-arg); } }
+                    ToolButton { text: "诊断域名"; enabled: root.tools-ready && root.tool-arg != ""; clicked => { root.utility("trace", root.tool-arg); } }
+                }
+            }
+            if root.tool-tab == 3: Surface {
+                background: Theme.s2;
+                VerticalLayout {
+                    padding: 8px; spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        ToolButton { text: "订阅清单"; compact: true; enabled: root.tools-ready; clicked => { root.utility("env", ""); } }
+                        ToolButton { text: "本地体检"; compact: true; enabled: root.tools-ready; clicked => { root.utility("health", ""); } }
+                        ToolButton { text: "在线查到期"; compact: true; enabled: root.tools-ready; clicked => { root.utility("online", ""); } }
+                        Rectangle { horizontal-stretch: 1; }
+                        CheckBox { text: "确认重置"; checked <=> root.tool-confirm; enabled: root.tools-ready; }
+                        ToolButton { text: "清空检测"; compact: true; enabled: root.tools-ready && root.tool-confirm; clicked => { root.utility("reset", ""); } }
+                    }
+                    HorizontalLayout {
+                        spacing: 6px;
+                        LineEdit { placeholder-text: "合格上限 0–100"; text <=> root.node-good; min-width: 0px; horizontal-stretch: 1; }
+                        LineEdit { placeholder-text: "不合格阈值 0–100"; text <=> root.node-bad; min-width: 0px; horizontal-stretch: 1; }
+                        LineEdit { placeholder-text: "并发 1–8"; text <=> root.node-lanes; min-width: 0px; horizontal-stretch: 1; }
+                        ToolButton { text: "保存参数"; primary: true; compact: true; enabled: root.tools-ready; clicked => { root.utility("config", ""); } }
+                    }
+                }
+            }
+            Rectangle { height: 1px; background: Theme.hair; }
+            TextEdit {
+                accessible-label: "节点详情";
+                text: root.panel-detail; read-only: true;
+                min-width: 0px; min-height: 0px; vertical-stretch: 1;
+            }
+        }
+    }
+}
+
+export component ClipboardView inherits VerticalLayout {
+    in property <[Entry]> panel-rows;
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-subtitle;
+    in property <string> panel-detail;
+    in property <string> clipboard-state;
+    in property <string> clip-key;
+    in property <int> clipboard-total;
+    in property <bool> clipboard-actions-ready;
+    in property <bool> busy;
+    in-out property <string> query;
+    in-out property <bool> clipboard-delete-confirmed;
+    in-out property <bool> clipboard-clear-confirmed;
+    callback clipboard-filter();
+    callback copy-selected(string);
+    callback mutate-clipboard(string, string, bool);
+    callback select-row(string, string, string, string);
+    callback open-hotkey-settings();
+
+    private property <bool> ready: root.clipboard-actions-ready && !root.busy;
+    private property <bool> has-selection: root.panel-key != "";
+
+    spacing: 10px;
+    Surface {
+        HorizontalLayout {
+            padding: 10px; padding-left: 14px; padding-right: 14px; spacing: 8px;
+            if root.clipboard-state == "监听开启": VerticalLayout {
+                alignment: center;
+                Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ok; }
+            }
+            LineEdit {
+                placeholder-text: "本机筛选剪贴板条目（支持全文关键词检索）";
+                text <=> root.query; min-width: 0px; horizontal-stretch: 1;
+                edited => { root.clipboard-filter(); }
+                accepted => { root.clipboard-filter(); }
+            }
+            ToolButton { text: "清除筛选"; compact: true; enabled: !root.busy; clicked => { root.query = ""; root.clipboard-filter(); } }
+            ToolMeta { text: "显示 " + root.panel-rows.length + " / " + root.clipboard-total + " 条"; }
+            ToolButton { text: root.clip-key == "" ? "快捷键设置" : root.clip-key; compact: true; clicked => { root.open-hotkey-settings(); } }
+            ToolButton {
+                text: root.clipboard-state == "监听开启" ? "暂停监听" : "开启监听";
+                compact: true;
+                primary: root.clipboard-state == "监听暂停";
+                enabled: root.ready && (root.clipboard-state == "监听开启" || root.clipboard-state == "监听暂停");
+                clicked => { root.mutate-clipboard("toggle", "", root.clipboard-state == "监听暂停"); }
+            }
+        }
+    }
+    HorizontalLayout {
+        spacing: 12px;
+        vertical-stretch: 1;
+        ToolRows {
+            width: 340px;
+            rows: root.panel-rows;
+            selected-key: root.panel-key;
+            snippets: true; busy: root.busy;
+            select-row(k, t, s, d) => { root.select-row(k, t, s, d); }
+        }
+        Surface {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 16px; spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    VerticalLayout {
+                        horizontal-stretch: 1; spacing: 2px;
+                        ToolTitle { text: root.has-selection ? root.panel-title : "选择左侧剪贴板卡片预览全文"; font-size: 16px; }
+                        if root.panel-subtitle != "": ToolMeta { text: root.panel-subtitle; }
+                    }
+                    ToolButton {
+                        text: "复制到本机剪贴板"; primary: true;
+                        enabled: root.has-selection && !root.busy;
+                        clicked => { root.copy-selected(root.panel-key); }
+                    }
+                }
+                Rectangle { height: 1px; background: Theme.hair; }
+                TextEdit {
+                    accessible-label: "剪贴板原文预览";
+                    text: root.panel-detail;
+                    read-only: true; min-width: 0px; min-height: 0px; vertical-stretch: 1;
+                }
+                HorizontalLayout {
+                    spacing: 8px;
+                    CheckBox {
+                        text: "确认删除所选";
+                        checked <=> root.clipboard-delete-confirmed;
+                        enabled: root.ready && root.has-selection;
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    ToolButton {
+                        text: "删除所选"; compact: true;
+                        enabled: root.ready && root.has-selection && root.clipboard-delete-confirmed;
+                        clicked => { root.mutate-clipboard("delete", root.panel-key, false); }
+                    }
+                }
+            }
+        }
+    }
+    Surface {
+        background: Theme.s2;
+        HorizontalLayout {
+            padding: 9px; padding-left: 14px; padding-right: 14px; spacing: 8px;
+            ToolMeta { text: root.clipboard-state == "" ? "监听状态未知" : "上次同步 · " + root.clipboard-state; }
+            CheckBox {
+                text: "确认清空全部历史（包括筛选之外）";
+                checked <=> root.clipboard-clear-confirmed;
+                enabled: root.ready && root.clipboard-total > 0;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            ToolButton {
+                text: "清空全部"; compact: true;
+                enabled: root.ready && root.clipboard-total > 0 && root.clipboard-clear-confirmed;
+                clicked => { root.mutate-clipboard("clear", "", false); }
+            }
+        }
+    }
+}
+
+export component CleanerView inherits VerticalLayout {
+    in property <[Entry]> panel-rows;
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-subtitle;
+    in property <string> panel-detail;
+    in property <string> tool-kind;
+    in property <int> tool-index;
+    in property <int> tool-total;
+    in property <int> tool-selected;
+    in property <bool> tools-ready;
+    in property <bool> tool-preview;
+    in-out property <bool> tool-confirm;
+    in-out property <string> tool-arg;
+    callback scan-directory(string);
+    callback refresh();
+    callback utility(string, string);
+    callback select-row(string, string, string, string);
+
+    function scan-read-only() {
+        if root.tools-ready && root.tool-arg != "" {
+            root.tool-confirm = false;
+            root.scan-directory(root.tool-arg);
+        }
+    }
+
+    private property <int> wizard-step: root.tool-preview ? 4 : (root.tool-kind == "candidates" ? 3 : (root.tool-kind == "" ? 1 : 2));
+
+    spacing: 8px;
+    Surface {
+        HorizontalLayout {
+            padding: 10px; padding-left: 16px; padding-right: 16px; spacing: 10px;
+            for step in [
+                { n: 1, title: "选磁盘" },
+                { n: 2, title: "扫描分析" },
+                { n: 3, title: "挑要清的" },
+                { n: 4, title: "安全清理" },
+            ]: HorizontalLayout {
+                spacing: 8px; horizontal-stretch: step.n < 4 ? 1 : 0;
+                Rectangle {
+                    width: 24px; height: 24px; border-radius: 12px;
+                    background: step.n < root.wizard-step ? Theme.ok : step.n == root.wizard-step ? Theme.acc : Theme.s3;
+                    Text {
+                        text: step.n < root.wizard-step ? "✓" : "\{step.n}";
+                        color: step.n <= root.wizard-step ? (Theme.key == "warp" && step.n == root.wizard-step ? Theme.bg : #FFFFFF) : Theme.tx2;
+                        font-size: 11.5px; font-weight: 800;
+                        width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                }
+                Text {
+                    text: step.title;
+                    color: step.n < root.wizard-step ? Theme.ok : step.n == root.wizard-step ? Theme.tx : Theme.tx2;
+                    font-size: 12.5px; font-weight: step.n == root.wizard-step ? 800 : 600;
+                    vertical-alignment: center;
+                }
+                if step.n < 4: VerticalLayout {
+                    horizontal-stretch: 1; alignment: center;
+                    Rectangle {
+                        height: 2px; border-radius: 1px;
+                        background: step.n < root.wizard-step ? Theme.ok : Theme.hair;
+                    }
+                }
+            }
+        }
+    }
+    Surface {
+        HorizontalLayout {
+            padding: 8px; spacing: 6px;
+            LineEdit {
+                placeholder-text: "本机绝对目录，多个用分号分隔";
+                text <=> root.tool-arg;
+                min-width: 0px;
+                horizontal-stretch: 1;
+                accepted => { root.scan-read-only(); }
+            }
+            ToolButton { text: "只读扫描"; enabled: root.tools-ready && root.tool-arg != ""; clicked => { root.scan-read-only(); } }
+            ToolButton { text: "快速扫描"; primary: true; enabled: root.tools-ready && root.tool-arg != ""; clicked => { root.utility("quick", root.tool-arg); } }
+            ToolButton { text: "深度扫描"; enabled: root.tools-ready && root.tool-arg != ""; clicked => { root.utility("deep", root.tool-arg); } }
+        }
+    }
+    HorizontalLayout {
+        spacing: 5px;
+        ToolButton { text: "盘符"; checked: root.tool-kind == ""; enabled: root.tools-ready; compact: true; clicked => { root.tool-confirm = false; root.refresh(); } }
+        for name[i] in ["候选项", "占用排行", "规则", "保护区", "报告"]: ToolButton {
+            text: name;
+            compact: true;
+            checked: root.tool-kind == ["candidates", "top", "rules", "protected", "report"][i]
+                || (i == 1 && root.tool-kind == "readonly");
+            enabled: root.tools-ready;
+            clicked => { root.utility(["result", "top", "rules", "protected", "report"][i], ""); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        ToolButton { text: "保护路径"; compact: true; enabled: root.tools-ready && root.tool-arg != ""; clicked => { root.utility("protect", root.tool-arg); } }
+    }
+    if root.tool-total > 60: ToolPager {
+        index: root.tool-index; count: root.tool-total; ready: root.tools-ready;
+        utility(a, v) => { root.utility(a, v); }
+    }
+    HorizontalLayout {
+        spacing: 10px;
+        vertical-stretch: 1;
+        ToolRows {
+            width: 248px;
+            rows: root.panel-rows;
+            selected-key: root.panel-key;
+            drives: root.tool-kind == "";
+            candidates: root.tool-kind == "candidates";
+            busy: !root.tools-ready;
+            select-row(k, t, s, d) => { root.select-row(k, t, s, d); }
+        }
+        Surface {
+            horizontal-stretch: 1;
+            VerticalLayout {
+                padding: 12px; spacing: 7px;
+                ToolTitle { text: root.panel-key == "" ? "选择一项" : root.panel-title; }
+                if root.panel-subtitle != "": ToolMeta { text: root.panel-subtitle; }
+                if root.tool-kind == "candidates" && root.panel-key != "": HorizontalLayout {
+                    spacing: 6px;
+                    ToolButton { text: "勾选 / 取消"; enabled: root.tools-ready; clicked => { root.utility("pick", root.panel-key); } }
+                    ToolButton { text: "保护此项"; enabled: root.tools-ready; clicked => { root.utility("protect", root.panel-key); } }
+                }
+                if root.tool-kind == "protected" && root.panel-key != "": VerticalLayout {
+                    spacing: 4px;
+                    CheckBox { text: "确认解除所选保护"; checked <=> root.tool-confirm; enabled: root.tools-ready; }
+                    ToolButton { text: "解除保护"; enabled: root.tools-ready && root.tool-confirm; clicked => { root.utility("unprotect", root.panel-key); } }
+                }
+                TextEdit {
+                    text: root.panel-detail;
+                    read-only: true; min-width: 0px; min-height: 0px; vertical-stretch: 1;
+                }
+            }
+        }
+    }
+    if root.tool-kind == "candidates": Rectangle {
+        border-radius: 13px;
+        background: Theme.dark ? #2B221A : #2B2118;
+        border-width: 1px; border-color: Theme.dark ? Theme.hair : #463729;
+        VerticalLayout {
+            padding: 11px; padding-left: 16px; padding-right: 16px; spacing: 7px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text { text: "已选 " + root.tool-selected + " 项"; color: #FFFFFF; font-size: 15px; font-weight: 800; vertical-alignment: center; }
+                Text { text: "只移进回收站，随时可还原"; color: #D9C9B3; font-size: 11.5px; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                ToolButton { text: "全选安全项"; enabled: root.tools-ready; clicked => { root.utility("safe", ""); } }
+                ToolButton { text: "取消全选"; enabled: root.tools-ready; clicked => { root.utility("clear", ""); } }
+                ToolButton { text: "清理预览"; primary: true; enabled: root.tools-ready && root.tool-selected > 0; clicked => { root.utility("preview", ""); } }
+            }
+            if root.tool-preview: HorizontalLayout {
+                spacing: 8px;
+                CheckBox {
+                    text: "确认回收预览中的 " + root.tool-selected + " 项";
+                    checked <=> root.tool-confirm;
+                    enabled: root.tools-ready && root.tool-selected > 0;
+                }
+                Rectangle { horizontal-stretch: 1; }
+                ToolButton {
+                    text: "移入回收站"; primary: true;
+                    enabled: root.tools-ready && root.tool-preview && root.tool-confirm && root.tool-selected > 0;
+                    clicked => { root.utility("recycle", ""); }
+                }
+            }
+        }
+    }
+}
+
+export component TranslateView inherits VerticalLayout {
+    in property <bool> busy;
+    in-out property <int> engine;
+    in-out property <int> trans-tab;
+    in-out property <string> trans-source;
+    in-out property <string> translation;
+    in-out property <string> api-url;
+    in-out property <string> api-model;
+    in-out property <string> api-secret;
+    in-out property <string> baidu-id;
+    in-out property <string> baidu-secret;
+    in-out property <int> model-index;
+    in-out property <bool> delete-model;
+    in-out property <string> threads;
+    in-out property <string> ngl;
+    in-out property <string> ctx;
+    in-out property <string> profile;
+    in-out property <string> ollama-url;
+    in-out property <string> studio-url;
+    in property <string> local-status;
+    in property <string> local-dir;
+    in property <string> local-params;
+    in property <string> hardware-info;
+    in property <[string]> model-names;
+    in property <[string]> model-keys;
+    in property <[string]> rec-names;
+    in property <[string]> rec-ids;
+    in property <[string]> job-names;
+    pure callback char-count(string) -> int;
+    pure callback translation-ready(string) -> bool;
+    callback translate(string, int);
+    callback copy-translation();
+    callback page-action(string, int);
+
+    private property <int> target: 0;
+    private property <int> count: root.char-count(root.trans-source);
+    private property <bool> may-submit: !root.busy && root.trans-tab == 0 && root.translation-ready(root.trans-source);
+
+    function submit() {
+        if root.may-submit { root.translate(root.trans-source, root.target); }
+    }
+
+    spacing: 12px;
+    HorizontalLayout {
+        alignment: center; spacing: 8px;
+        for name[i] in ["翻译", "引擎设置", "本地模型"]: ToolButton {
+            text: name; compact: true; checked: root.trans-tab == i; enabled: !root.busy;
+            clicked => { root.trans-tab = i; if i == 2 { root.page-action("status", 0); } }
+        }
+    }
+    HorizontalLayout {
+        alignment: center;
+        Rectangle {
+            height: 36px; border-radius: 18px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+            HorizontalLayout {
+                padding: 4px; spacing: 4px;
+                for name[i] in ["本地引擎", "云端翻译", "自定义 API"]: Rectangle {
+                    height: 28px; min-width: eng-lbl.preferred-width + 24px; border-radius: 14px;
+                    background: root.engine == i ? Theme.acc : (etap.has-hover ? Theme.s3 : transparent);
+                    eng-lbl := Text {
+                        text: name;
+                        color: root.engine == i ? (Theme.key == "warp" ? Theme.bg : #FFFFFF) : Theme.tx2;
+                        font-size: 12px; font-weight: root.engine == i ? 700 : 600;
+                        width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                    }
+                    etap := TouchArea {
+                        enabled: !root.busy; mouse-cursor: pointer;
+                        clicked => {
+                            if root.engine != i {
+                                root.engine = i;
+                                root.translation = "";
+                                root.api-secret = "";
+                                root.baidu-secret = "";
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if root.trans-tab == 0: VerticalLayout {
+        spacing: 14px; vertical-stretch: 1;
+        HorizontalLayout {
+            vertical-stretch: 1;
+            Rectangle { horizontal-stretch: 1; min-width: 0px; }
+            Rectangle {
+                min-width: 520px; preferred-width: 780px; max-width: 860px; horizontal-stretch: 4;
+                border-radius: 18px; background: Theme.s1; border-width: 1px; border-color: Theme.hair; clip: true;
+                VerticalLayout {
+                    spacing: 0px;
+                    // Top Source Pane
+                    VerticalLayout {
+                        padding: 16px; padding-left: 20px; padding-right: 20px; spacing: 8px; vertical-stretch: 1;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            ToolTitle { text: "原文输入"; font-size: 14px; vertical-alignment: center; }
+                            ToolMeta {
+                                text: root.count + " / 5000";
+                                color: root.count > 5000 ? Theme.acc-tx : Theme.tx2;
+                                font-weight: root.count > 5000 ? 700 : 500;
+                                horizontal-stretch: 1;
+                            }
+                            ToolButton { text: "清空"; compact: true; enabled: !root.busy; clicked => { root.trans-source = ""; root.translation = ""; } }
+                        }
+                        TextEdit {
+                            accessible-label: "原文";
+                            text <=> root.trans-source;
+                            enabled: !root.busy;
+                            min-width: 0px; min-height: 110px; vertical-stretch: 1;
+                            edited => { root.translation = ""; }
+                            key-pressed(event) => {
+                                if event.modifiers.control && (event.text == "\n" || event.text == "\u{d}") {
+                                    root.submit();
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                        }
+                    }
+                    // Floating Circular Swap Divider
+                    Rectangle {
+                        height: 36px; background: Theme.s2;
+                        Rectangle { x: 0px; y: 18px; width: parent.width; height: 1px; background: Theme.hair; }
+                        Rectangle {
+                            x: (parent.width - self.width) / 2; y: 1px;
+                            width: 34px; height: 34px; border-radius: 17px;
+                            background: sw-tap.has-hover ? Theme.acc-soft : Theme.s1;
+                            border-width: 1px; border-color: Theme.hair;
+                            opacity: !root.busy && root.translation != "" ? 1 : 0.6;
+                            accessible-role: button;
+                            accessible-label: "交换";
+                            accessible-enabled: !root.busy && root.translation != "";
+                            accessible-action-default => {
+                                if !root.busy && root.translation != "" {
+                                    root.trans-source = root.translation;
+                                    root.translation = "";
+                                    root.target = 1 - root.target;
+                                }
+                            }
+                            Path {
+                                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                                width: 14px; height: 14px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 16; viewbox-height: 16;
+                                stroke: Theme.tx; stroke-width: 1.8px; stroke-line-cap: round; stroke-line-join: round;
+                                commands: "M 5 12 L 5 4 M 2.5 6.5 L 5 4 L 7.5 6.5 M 11 4 L 11 12 M 8.5 9.5 L 11 12 L 13.5 9.5";
+                            }
+                            sw-tap := TouchArea {
+                                enabled: !root.busy && root.translation != ""; mouse-cursor: pointer;
+                                clicked => {
+                                    root.trans-source = root.translation;
+                                    root.translation = "";
+                                    root.target = 1 - root.target;
+                                }
+                            }
+                        }
+                    }
+                    // Bottom Warm-Tinted Target Pane
+                    Rectangle {
+                        background: Theme.s2; vertical-stretch: 1;
+                        VerticalLayout {
+                            padding: 16px; padding-left: 20px; padding-right: 20px; spacing: 8px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                ComboBox {
+                                    model: ["译为中文", "译为英文"];
+                                    enabled: !root.busy;
+                                    current-index <=> root.target;
+                                    selected => { root.translation = ""; }
+                                }
+                                Rectangle { horizontal-stretch: 1; }
+                                ToolButton { text: "复制译文"; compact: true; enabled: root.translation != ""; clicked => { root.copy-translation(); } }
+                            }
+                            TextEdit {
+                                accessible-label: "译文";
+                                text: root.translation; read-only: true;
+                                min-width: 0px; min-height: 110px; vertical-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle { horizontal-stretch: 1; min-width: 0px; }
+        }
+        HorizontalLayout {
+            alignment: center; spacing: 12px;
+            ToolButton { text: "立即翻译 · Ctrl+Enter"; primary: true; enabled: root.may-submit; clicked => { root.submit(); } }
+        }
+        Text {
+            text: root.engine == 0 ? "使用所选本地模型服务（127.0.0.1:8899 按需启动）" : root.engine == 1 ? "翻译时发送到云端服务" : "翻译时发送到配置的 API";
+            color: Theme.tx2; font-size: 11.5px; horizontal-alignment: center;
+        }
+    }
+    if root.trans-tab == 1: Surface {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 18px; spacing: 12px; alignment: start;
+            Text { text: "默认翻译引擎"; color: Theme.tx; font-weight: 700; font-size: 17px; }
+            Text { text: "保存后用于划词和 OCR。空白字段保留原值，密钥只写入本机配置。"; wrap: word-wrap; color: Theme.tx2; font-size: 13px; }
+            if root.engine == 0: Text { text: "请在「本地模型」选择 GGUF、Ollama 或 LM Studio 模型。"; color: Theme.tx; wrap: word-wrap; }
+            if root.engine == 2: LineEdit { placeholder-text: "API 地址 · 更改时需重填密钥"; text <=> root.api-url; }
+            if root.engine == 2: LineEdit { placeholder-text: "模型名称"; text <=> root.api-model; }
+            if root.engine == 2: LineEdit { placeholder-text: "API 密钥"; input-type: password; text <=> root.api-secret; }
+            if root.engine == 1: LineEdit { placeholder-text: "百度翻译 APPID（可选）"; text <=> root.baidu-id; }
+            if root.engine == 1: LineEdit { placeholder-text: "百度密钥（可选）"; input-type: password; text <=> root.baidu-secret; }
+            ToolButton { text: "保存默认引擎"; checked: true; enabled: !root.busy; clicked => {root.page-action("save",0);} }
+        }
+    }
+    if root.trans-tab == 2: ScrollView {
+        vertical-stretch: 1;
+        VerticalLayout {
+            padding: 8px; spacing: 10px;
+            Text { text: root.local-status == "" ? "正在检测本地服务" : root.local-status; color: Theme.acc-tx; wrap: word-wrap; font-size: 14px; }
+            HorizontalLayout {
+                spacing: 7px;
+                for name[i] in ["刷新状态","启动","停止","重启"]: ToolButton { text: name; enabled: !root.busy; clicked => {root.page-action(["status","start","stop","restart"][i],0);} }
+            }
+            Text { text: "本地与外部模型"; font-size: 16px; font-weight: 700; color: Theme.tx; }
+            HorizontalLayout {
+                spacing: 6px;
+                ComboBox { model: root.model-names; current-index <=> root.model-index; selected => {root.delete-model = false;} horizontal-stretch: 1; min-width: 0px; }
+                ToolButton { text: "使用模型"; enabled: !root.busy && root.model-index >= 0; clicked => { root.page-action("select",0); } }
+            }
+            Text { text: root.model-index >= 0 && root.model-index < root.model-keys.length ? root.model-keys[root.model-index] : root.local-dir; wrap: word-wrap; font-size: 12px; color: Theme.tx2; }
+            HorizontalLayout {
+                spacing: 6px;
+                ToolButton { text: "添加 GGUF"; enabled: !root.busy; clicked => {root.page-action("gguf",0);} }
+                ToolButton { text: "模型目录"; enabled: !root.busy; clicked => {root.page-action("dir",0);} }
+                ToolButton { text: "运行时路径"; enabled: !root.busy; clicked => {root.page-action("runtime_exe",0);} }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                CheckBox {text: "确认永久删除所选托管文件"; checked <=> root.delete-model; enabled: root.model-index >= 0 && !root.busy;}
+                ToolButton {text: "删除模型"; enabled: root.delete-model && !root.busy; clicked => {root.page-action("delete",0);} }
+            }
+            Rectangle { height: 1px; background: Theme.hair; }
+            Text { text: "下载与安装"; font-size: 16px; font-weight: 700; color: Theme.tx; }
+            Text { text: root.hardware-info; font-size: 13px; color: Theme.tx2; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 6px;
+                rec := ComboBox { model: root.rec-names; min-width: 0px; horizontal-stretch: 1; }
+                ToolButton { text: "下载模型"; enabled: !root.busy && root.rec-ids.length > 0; clicked => {root.page-action("download",rec.current-index);} }
+            }
+            HorizontalLayout {
+                spacing: 6px;
+                runtime := ComboBox { model: ["Vulkan","CUDA","CPU"]; }
+                ToolButton { text: "安装 llama.cpp"; enabled: !root.busy; clicked => {root.page-action("install",runtime.current-index);} }
+            }
+            for job[i] in root.job-names: HorizontalLayout {
+                Text { text: job; color: Theme.tx; overflow: elide; horizontal-stretch: 1; }
+                ToolButton { text: "取消下载"; enabled: !root.busy; clicked => {root.page-action("cancel",i);} }
+            }
+            Rectangle { height: 1px; background: Theme.hair; }
+            Text { text: root.local-params; font-size: 13px; color: Theme.tx2; wrap: word-wrap; }
+            HorizontalLayout {
+                spacing: 6px;
+                LineEdit {placeholder-text: "GPU 层 0–999";text <=> root.ngl;}
+                LineEdit {placeholder-text: "线程 1–64";text <=> root.threads;}
+                LineEdit {placeholder-text: "上下文 512–131072";text <=> root.ctx;}
+            }
+            LineEdit {placeholder-text: "模型模板 ID（如 auto）"; text <=> root.profile;}
+            LineEdit {placeholder-text: "Ollama 地址"; text <=> root.ollama-url;}
+            LineEdit {placeholder-text: "LM Studio 地址"; text <=> root.studio-url;}
+            ToolButton {text: "保存参数"; enabled: !root.busy; clicked => {root.page-action("tune",0);} }
+        }
+    }
+}
+
+export component SettingsNavigation inherits Surface {
+    in property <int> choice;
+    in property <bool> enabled: true;
+    in property <bool> stacked;
+    callback select-tab(int);
+    private property <[string]> labels: ["外观", "模块状态", "快捷键", "额度路径", "浮窗与状态"];
+    private property <[int]> choices: [0, 2, 1, 3, 4];
+
+    if root.stacked: VerticalLayout {
+        padding: 8px; spacing: 5px; alignment: start;
+        for label[i] in root.labels: ToolButton {
+            text: label;
+            checked: root.choice == root.choices[i];
+            enabled: root.enabled;
+            horizontal-stretch: 1;
+            clicked => { if root.choice != root.choices[i] { root.select-tab(root.choices[i]); } }
+        }
+    }
+    if !root.stacked: HorizontalLayout {
+        padding: 6px; spacing: 5px; alignment: start;
+        for label[i] in root.labels: ToolButton {
+            text: label; compact: true;
+            checked: root.choice == root.choices[i];
+            enabled: root.enabled;
+            clicked => { if root.choice != root.choices[i] { root.select-tab(root.choices[i]); } }
+        }
+    }
+}

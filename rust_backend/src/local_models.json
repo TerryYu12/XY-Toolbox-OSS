@@ -1,0 +1,193 @@
+{
+ "profiles": [
+  {
+   "id": "auto",
+   "label": "自动识别",
+   "desc": "按文件名与 GGUF 元数据匹配参数及模板"
+  },
+  {
+   "id": "qwen_think",
+   "label": "Qwen / 关思考链",
+   "desc": "--jinja -rea off --reasoning-format auto + enable_thinking=False"
+  },
+  {
+   "id": "hy_mt",
+   "label": "HY-MT 混元专译",
+   "desc": "单轮翻译指令，不传 system 消息"
+  },
+  {
+   "id": "translategemma",
+   "label": "TranslateGemma",
+   "desc": "结构化 source/target_lang_code，失败降级纯文本"
+  },
+  {
+   "id": "generic_chat",
+   "label": "通用 Chat",
+   "desc": "标准 system + user 消息"
+  }
+ ],
+ "recommended": [
+  {
+   "id": "hy-mt1.5-1.8b",
+   "name": "HY-MT1.5-1.8B",
+   "quant": "Q4_K_M",
+   "size_bytes": 1133080512,
+   "size_gb": 1.13,
+   "vram_gb": 2,
+   "langs": "33 语种",
+   "spec": "33 语种专译",
+   "profile": "hy_mt",
+   "match_prefixes": [
+    "hy-mt1.5-1.8b",
+    "hy-mt-1.8b",
+    "hymt1.5-1.8b"
+   ],
+   "recommended_filename": "HY-MT1.5-1.8B-Q4_K_M.gguf",
+   "modelscope_url": "https://www.modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF",
+   "huggingface_url": "https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF",
+   "download_mirrors": [
+    [
+     "ModelScope",
+     "https://www.modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-1.8B-GGUF/resolve/master/HY-MT1.5-1.8B-Q4_K_M.gguf"
+    ],
+    [
+     "HF-Mirror",
+     "https://hf-mirror.com/tencent/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B-Q4_K_M.gguf"
+    ],
+    [
+     "HuggingFace",
+     "https://huggingface.co/tencent/HY-MT1.5-1.8B-GGUF/resolve/main/HY-MT1.5-1.8B-Q4_K_M.gguf"
+    ]
+   ]
+  },
+  {
+   "id": "qwen3.5-4b",
+   "name": "Qwen3.5-4B",
+   "quant": "Q4_K_M",
+   "size_bytes": 2740937888,
+   "size_gb": 2.74,
+   "vram_gb": 4,
+   "langs": "多语通用",
+   "spec": "中英通用",
+   "profile": "qwen_think",
+   "match_prefixes": [
+    "qwen3.5-4b",
+    "qwen3-4b"
+   ],
+   "recommended_filename": "Qwen3.5-4B-Q4_K_M.gguf",
+   "modelscope_url": "https://www.modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF",
+   "huggingface_url": "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF",
+   "download_mirrors": [
+    [
+     "ModelScope",
+     "https://www.modelscope.cn/models/unsloth/Qwen3.5-4B-GGUF/resolve/master/Qwen3.5-4B-Q4_K_M.gguf"
+    ],
+    [
+     "HF-Mirror",
+     "https://hf-mirror.com/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf"
+    ],
+    [
+     "HuggingFace",
+     "https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf"
+    ]
+   ]
+  },
+  {
+   "id": "translategemma-4b",
+   "name": "TranslateGemma-4B",
+   "quant": "Q4_K_M",
+   "size_bytes": 2489909312,
+   "size_gb": 2.49,
+   "vram_gb": 4,
+   "langs": "55 语种",
+   "spec": "55 语种专译",
+   "profile": "translategemma",
+   "match_prefixes": [
+    "translategemma-4b"
+   ],
+   "recommended_filename": "translategemma-4b-it-Q4_K_M.gguf",
+   "modelscope_url": "https://www.modelscope.cn/models/bullerwins/translategemma-4b-it-GGUF",
+   "huggingface_url": "https://huggingface.co/mradermacher/translategemma-4b-it-GGUF",
+   "download_mirrors": [
+    [
+     "ModelScope",
+     "https://www.modelscope.cn/models/bullerwins/translategemma-4b-it-GGUF/resolve/master/translategemma-4b-it-Q4_K_M.gguf"
+    ],
+    [
+     "ModelScope 备用",
+     "https://www.modelscope.cn/models/42ailab/TranslateGemma-4B-GGUF/resolve/master/translategemma-4b-it-Q4_K_M.gguf"
+    ],
+    [
+     "HF-Mirror",
+     "https://hf-mirror.com/mradermacher/translategemma-4b-it-GGUF/resolve/main/translategemma-4b-it-Q4_K_M.gguf"
+    ],
+    [
+     "HuggingFace",
+     "https://huggingface.co/mradermacher/translategemma-4b-it-GGUF/resolve/main/translategemma-4b-it-Q4_K_M.gguf"
+    ]
+   ]
+  },
+  {
+   "id": "hy-mt1.5-7b",
+   "name": "HY-MT1.5-7B",
+   "quant": "Q4_K_M",
+   "size_bytes": 4624649312,
+   "size_gb": 4.62,
+   "vram_gb": 8,
+   "langs": "33 语种",
+   "spec": "33 语种 7B 专译",
+   "profile": "hy_mt",
+   "match_prefixes": [
+    "hy-mt1.5-7b",
+    "hy-mt-7b",
+    "hymt1.5-7b"
+   ],
+   "recommended_filename": "HY-MT1.5-7B-Q4_K_M.gguf",
+   "modelscope_url": "https://www.modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-7B-GGUF",
+   "huggingface_url": "https://huggingface.co/tencent/HY-MT1.5-7B-GGUF",
+   "download_mirrors": [
+    [
+     "ModelScope",
+     "https://www.modelscope.cn/models/Tencent-Hunyuan/HY-MT1.5-7B-GGUF/resolve/master/HY-MT1.5-7B-Q4_K_M.gguf"
+    ],
+    [
+     "HF-Mirror",
+     "https://hf-mirror.com/tencent/HY-MT1.5-7B-GGUF/resolve/main/HY-MT1.5-7B-Q4_K_M.gguf"
+    ],
+    [
+     "HuggingFace",
+     "https://huggingface.co/tencent/HY-MT1.5-7B-GGUF/resolve/main/HY-MT1.5-7B-Q4_K_M.gguf"
+    ]
+   ]
+  }
+ ],
+ "fallback": {
+  "tag": "b13304",
+  "vulkan": [
+   [
+    "llama-b13304-bin-win-vulkan-x64.zip",
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13304/llama-b13304-bin-win-vulkan-x64.zip",
+    30500000
+   ]
+  ],
+  "cpu": [
+   [
+    "llama-b13304-bin-win-cpu-x64.zip",
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13304/llama-b13304-bin-win-cpu-x64.zip",
+    27300000
+   ]
+  ],
+  "cuda": [
+   [
+    "llama-b13304-bin-win-cuda-12.4-x64.zip",
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13304/llama-b13304-bin-win-cuda-12.4-x64.zip",
+    387300000
+   ],
+   [
+    "cudart-llama-bin-win-cuda-12.4-x64.zip",
+    "https://github.com/ggml-org/llama.cpp/releases/download/b13304/cudart-llama-bin-win-cuda-12.4-x64.zip",
+    391400000
+   ]
+  ]
+ }
+}

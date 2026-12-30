@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""开源版分发包组装：从 dist/XiaoyuToolbox-OSS.exe + README.md + LICENSE 打包为 Zip，并生成 SHA256 校验文件。"""
+"""开源版分发包组装：从 dist/XiaoyuToolbox-OSS.exe、webui/、README.md、LICENSE、VERSION 打包为 Zip，并生成 SHA256 校验文件。"""
 import argparse
 import hashlib
 import os
@@ -18,11 +18,11 @@ def resolve_oss_root(specified=None):
     if specified and os.path.isdir(specified):
         return os.path.abspath(specified)
     cwd = os.path.abspath(os.getcwd())
-    if os.path.isfile(os.path.join(cwd, "XiaoyuToolbox-OSS.spec")):
+    if os.path.isfile(os.path.join(cwd, os.path.join("native_desktop", "Cargo.toml"))):
         return cwd
     here = os.path.dirname(os.path.abspath(__file__))
     parent = os.path.dirname(here)
-    if os.path.isfile(os.path.join(parent, "XiaoyuToolbox-OSS.spec")):
+    if os.path.isfile(os.path.join(parent, os.path.join("native_desktop", "Cargo.toml"))):
         return parent
     peer = os.path.join(os.path.dirname(parent), "XiaoyuToolbox-OSS")
     if os.path.isdir(peer):
@@ -68,7 +68,13 @@ def main():
         (exe_path, "XiaoyuToolbox-OSS.exe"),
         (os.path.join(oss_root, "README.md"), "README.md"),
         (os.path.join(oss_root, "LICENSE"), "LICENSE"),
+        (os.path.join(oss_root, "VERSION"), "VERSION"),
     ]
+    webui = os.path.join(oss_root, "webui")
+    for base, _dirs, names in os.walk(webui):
+        for name in sorted(names):
+            src = os.path.join(base, name)
+            files_to_pack.append((src, "webui/" + os.path.relpath(src, webui).replace(os.sep, "/")))
 
     print(f"[package] 目标仓库: {oss_root}")
     print(f"[package] 正在创建分发压缩包: {zip_path}")
@@ -77,7 +83,8 @@ def main():
             if not os.path.isfile(src):
                 print(f"[package] 缺少文件: {src}")
                 return 1
-            print(f"  + {arc} ({os.path.getsize(src):,} bytes)")
+            if not arc.startswith("webui/"):
+                print(f"  + {arc} ({os.path.getsize(src):,} bytes)")
             zf.write(src, arc)
 
     zip_size = os.path.getsize(zip_path)
@@ -106,7 +113,7 @@ def main():
         "| 文件名 | 说明 | 大小 | SHA256 |\n"
         "|---|---|---|---|\n"
         f"| `{zip_name}` | 绿色免安装压缩包（推荐，解压直接运行） | ~{zip_size / (1024 * 1024):.2f} MB | `{zip_hash}` |\n"
-        f"| `XiaoyuToolbox-OSS.exe` | 独立单文件可执行程序（内置全部运行时） | ~{exe_size / (1024 * 1024):.2f} MB | `{exe_hash}` |\n"
+        f"| `XiaoyuToolbox-OSS.exe` | 单文件程序，桌面窗口可直接用；浏览器版界面需要压缩包里的 `webui/` | ~{exe_size / (1024 * 1024):.2f} MB | `{exe_hash}` |\n"
     )
     with open(table_path, "w", encoding="utf-8") as f:
         f.write(table_content)

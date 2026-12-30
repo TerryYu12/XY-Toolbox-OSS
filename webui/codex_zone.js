@@ -153,9 +153,9 @@
           }
           if (ok) {
             const oldHtml = btn.innerHTML;
-            btn.innerHTML = '<i class="ph ph-check" style="color:#10b981;"></i><span style="color:#10b981;font-weight:600;">已复制！</span>';
+            btn.innerHTML = '<i class="ph ph-check" style="color:var(--ok);"></i><span style="color:var(--ok);font-weight:600;">已复制！</span>';
             const oldBorder = textEl.style.borderColor;
-            textEl.style.borderColor = 'rgba(16,185,129,0.7)';
+            textEl.style.borderColor = 'var(--ok)';
             setTimeout(() => {
               btn.innerHTML = oldHtml;
               textEl.style.borderColor = oldBorder;
@@ -329,7 +329,7 @@
       if (ret.ok) {
         window.closeCodexModal();
         const resEl = document.getElementById('codexSwitchResult');
-        if (resEl) resEl.innerHTML = `<span style="color:#10b981;"><i class="ph ph-check-circle"></i> ${ret.message || '保存成功'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--ok);"><i class="ph ph-check-circle"></i> ${ret.message || '保存成功'}</span>`;
         fetchCodexStatus();
       } else {
         alert('保存失败: ' + (ret.error || '未知错误'));
@@ -346,7 +346,7 @@
     if (!name || !name.trim()) return;
 
     const resEl = document.getElementById('codexSwitchResult');
-    if (resEl) resEl.innerHTML = '<span style="color:#339cff;"><i class="ph ph-spinner ph-spin"></i> 正在读取并保存当前客户端凭据...</span>';
+    if (resEl) resEl.innerHTML = '<span style="color:var(--acc-tx);"><i class="ph ph-spinner ph-spin"></i> 正在读取并保存当前客户端凭据...</span>';
     try {
       const resp = await fetch('/api/codex/save_current', {
         method: 'POST',
@@ -355,13 +355,13 @@
       });
       const ret = await resp.json();
       if (ret.ok) {
-        if (resEl) resEl.innerHTML = `<span style="color:#10b981;"><i class="ph ph-check-circle"></i> ${ret.message}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--ok);"><i class="ph ph-check-circle"></i> ${ret.message}</span>`;
         fetchCodexStatus();
       } else {
-        if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 保存失败: ${ret.error || '未知错误'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 保存失败: ${ret.error || '未知错误'}</span>`;
       }
     } catch (e) {
-      if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 请求异常: ${e.message}</span>`;
+      if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 请求异常: ${e.message}</span>`;
     }
   };
 
@@ -379,7 +379,7 @@
       });
       const ret = await resp.json();
       if (ret.ok) {
-        if (resEl) resEl.innerHTML = `<span style="color:#10b981;"><i class="ph ph-check-circle"></i> ${ret.message || '已删除'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--ok);"><i class="ph ph-check-circle"></i> ${ret.message || '已删除'}</span>`;
         fetchCodexStatus();
       } else {
         alert('删除失败: ' + (ret.error || '未知错误'));
@@ -401,10 +401,10 @@
       if (ret.ok) {
         fetchCodexStatus();
       } else {
-        if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 排序调整失败: ${ret.error || '未知错误'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 排序调整失败: ${ret.error || '未知错误'}</span>`;
       }
     } catch (e) {
-      if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 请求异常: ${e.message}</span>`;
+      if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 请求异常: ${e.message}</span>`;
     }
   };
 
@@ -418,13 +418,13 @@
       });
       const ret = await resp.json();
       if (ret.ok) {
-        if (resEl) resEl.innerHTML = `<span style="color:#10b981;"><i class="ph ph-check-circle"></i> 排序已更新并保存</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--ok);"><i class="ph ph-check-circle"></i> 排序已更新并保存</span>`;
         fetchCodexStatus();
       } else {
-        if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 保存排序失败: ${ret.error || '未知错误'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 保存排序失败: ${ret.error || '未知错误'}</span>`;
       }
     } catch (e) {
-      if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 保存排序异常: ${e.message}</span>`;
+      if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 保存排序异常: ${e.message}</span>`;
     }
   };
 
@@ -460,8 +460,8 @@
     if (!grid) return;
 
     if (!quota || !quota.ok) {
-      if (statusTextEl) statusTextEl.innerHTML = '<span style="color:#eab308;">官方配额未连接</span>';
-      grid.innerHTML = '<div style="padding:14px;text-align:center;font-size:13px;opacity:0.6;grid-column:1/-1;">暂未获取到 OpenAI 官方配额数据（请检查网络或点击右上角刷新）</div>';
+      if (statusTextEl) statusTextEl.innerHTML = '<span style="color:var(--warn);">官方配额未连接</span>';
+      grid.innerHTML = '<div class="xy-empty-msg" style="grid-column:1/-1;">暂未获取到 OpenAI 官方配额数据（请检查网络或点击右上角刷新）</div>';
       if (planBadge) planBadge.style.display = 'none';
       return;
     }
@@ -470,7 +470,7 @@
       planBadge.style.display = 'inline-flex';
       planBadge.textContent = (quota.plan_type || 'Plus').toUpperCase();
     }
-    if (statusTextEl) statusTextEl.innerHTML = `<span style="color:#10b981;">● 实时在线 (${quota.updated_at || '就绪'})</span>`;
+    if (statusTextEl) statusTextEl.innerHTML = `<span style="color:var(--ok);">● 实时在线 (${quota.updated_at || '就绪'})</span>`;
 
     const prim = quota.primary_window || {};
     const sec = quota.secondary_window || {};
@@ -497,25 +497,25 @@
     function renderWindowCard(title, iconColor, desc, usedPct, resetHint) {
       const used = Math.max(0, Math.min(100, Math.round(usedPct || 0)));
       const remaining = 100 - used;
-      let barColor = '#10b981';
-      if (used >= 80) barColor = '#ef4444';
-      else if (used >= 50) barColor = '#f59e0b';
+      let barColor = 'var(--ok)';
+      if (used >= 80) barColor = 'var(--err)';
+      else if (used >= 50) barColor = 'var(--warn)';
 
       return `
-        <div style="background:rgba(255,255,255,0.02);border:1px solid var(--border-color, rgba(255,255,255,0.06));border-radius:8px;padding:12px 14px;">
-          <div style="font-size:13.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+        <div class="xy-prompt-card" style="gap:0;">
+          <div style="font-size:13.5px;font-weight:600;display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;color:var(--tx);">
             <div style="display:flex;align-items:center;gap:6px;">
               <i class="ph ph-sparkle" style="color:${iconColor};"></i> ${escapeHtml(title)}
             </div>
-            <span style="font-size:11.5px;opacity:0.75;font-weight:normal;">剩余 ${remaining}%</span>
+            <span class="xy-muted-text" style="font-weight:normal;">剩余 ${remaining}%</span>
           </div>
-          <div style="font-size:11.5px;opacity:0.65;margin-bottom:8px;">${escapeHtml(desc)}</div>
+          <div class="xy-muted-text" style="margin-bottom:8px;">${escapeHtml(desc)}</div>
           <div style="margin-top:8px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:4px;">
-              <span>已用: <strong>${used}%</strong> <span style="opacity:0.65;font-size:11px;">(${escapeHtml(resetHint)})</span></span>
+            <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;margin-bottom:4px;color:var(--tx2);">
+              <span>已用: <strong style="color:var(--tx);">${used}%</strong> <span class="xy-muted-text">(${escapeHtml(resetHint)})</span></span>
               <strong style="color:${barColor};font-size:13px;">${used}%</strong>
             </div>
-            <div style="background:rgba(255,255,255,0.08);border-radius:999px;height:7px;overflow:hidden;">
+            <div class="xy-codex-meter-bg">
               <div style="background:${barColor};width:${used}%;height:100%;border-radius:999px;transition:width 0.3s ease;"></div>
             </div>
           </div>
@@ -527,14 +527,14 @@
     const secReset = formatReset(sec.reset_after_seconds, sec.reset_at);
 
     grid.innerHTML = `
-      ${renderWindowCard('5 小时会话窗口 (Primary Window)', '#10b981', '官方 5 小时高频突发并发额度，耗尽后进入短暂冷却', prim.used_percent, primReset)}
-      ${renderWindowCard('7 天周度额度 (Weekly Window)', '#3b82f6', '周度总体配额消耗进度，每周滚动重置', sec.used_percent, secReset)}
+      ${renderWindowCard('5 小时会话窗口 (Primary Window)', 'var(--ok)', '官方 5 小时高频突发并发额度，耗尽后进入短暂冷却', prim.used_percent, primReset)}
+      ${renderWindowCard('7 天周度额度 (Weekly Window)', 'var(--cyan)', '周度总体配额消耗进度，每周滚动重置', sec.used_percent, secReset)}
     `;
   }
 
   window.refreshCodexToken = async function(profileId) {
     const resEl = document.getElementById('codexSwitchResult');
-    if (resEl) resEl.innerHTML = '<span style="color:#339cff;"><i class="ph ph-spinner ph-spin"></i> 正在向 OpenAI 请求轮换刷新 Token...</span>';
+    if (resEl) resEl.innerHTML = '<span style="color:var(--acc-tx);"><i class="ph ph-spinner ph-spin"></i> 正在向 OpenAI 请求轮换刷新 Token...</span>';
     try {
       const resp = await fetch('/api/codex/refresh_token', {
         method: 'POST',
@@ -543,7 +543,7 @@
       });
       const ret = await resp.json();
       if (ret.ok) {
-        if (resEl) resEl.innerHTML = `<span style="color:#10b981;"><i class="ph ph-check-circle"></i> ${ret.message || 'Token 续期成功'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--ok);"><i class="ph ph-check-circle"></i> ${ret.message || 'Token 续期成功'}</span>`;
         fetchCodexStatus();
       } else {
         alert('续期失败: ' + (ret.error || '未知错误'));
@@ -579,22 +579,22 @@
     if (expEl) {
       if (act.has_refresh) {
         if (act.exp_minutes != null && act.exp_minutes > 0) {
-          expEl.innerHTML = `<span style="color:#10b981;">有效 (剩余 ${act.exp_minutes} 分钟 · 支持 RT 续期)</span>`;
+          expEl.innerHTML = `<span style="color:var(--ok);">有效 (剩余 ${act.exp_minutes} 分钟 · 支持 RT 续期)</span>`;
         } else {
-          expEl.innerHTML = `<span style="color:#10b981;">支持 RT 续期 <span style="opacity:0.8;font-size:12px;">(点击表格「续期」即可刷新)</span></span>`;
+          expEl.innerHTML = `<span style="color:var(--ok);">支持 RT 续期 <span style="opacity:0.8;font-size:12px;">(点击表格「续期」即可刷新)</span></span>`;
         }
       } else if (act.exp_minutes != null) {
         if (act.exp_minutes > 0) {
-          expEl.innerHTML = `<span style="color:#eab308;">短期有效 (剩余 ${act.exp_minutes} 分钟 · 无 RT)</span>`;
+          expEl.innerHTML = `<span style="color:var(--warn);">短期有效 (剩余 ${act.exp_minutes} 分钟 · 无 RT)</span>`;
         } else {
-          expEl.innerHTML = `<span style="color:#ef4444;">已过期 (${Math.abs(act.exp_minutes)} 分钟前)</span>`;
+          expEl.innerHTML = `<span style="color:var(--err);">已过期 (${Math.abs(act.exp_minutes)} 分钟前)</span>`;
         }
       } else {
         expEl.textContent = '--';
       }
     }
     if (refEl) {
-      refEl.innerHTML = act.has_refresh ? '<span style="color:#10b981;">● 正常 (已具备 RT，支持自动续期)</span>' : '<span style="color:#eab308;">无 RT (仅 Access Token)</span>';
+      refEl.innerHTML = act.has_refresh ? '<span style="color:var(--ok);">● 正常 (已具备 RT，支持自动续期)</span>' : '<span style="color:var(--warn);">无 RT (仅 Access Token)</span>';
     }
 
     if (data.active_quota) {
@@ -619,26 +619,26 @@
           const isAct = p.is_active;
           const emailText = info.email && info.email !== '未知邮箱' ? info.email : (p.id || '');
           const quotaPill = (isAct && _lastCodexQuota && _lastCodexQuota.ok && _lastCodexQuota.primary_window)
-            ? `<span style="font-size:10.5px;background:rgba(16,185,129,0.2);color:#10b981;padding:1px 6px;border-radius:4px;flex-shrink:0;">5h剩 ${100 - (_lastCodexQuota.primary_window.used_percent || 0)}%</span>`
+            ? `<span style="font-size:10.5px;background:var(--ok-soft);color:var(--ok);padding:1px 6px;border-radius:4px;flex-shrink:0;">5h剩 ${100 - (_lastCodexQuota.primary_window.used_percent || 0)}%</span>`
             : '';
           return `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:9px 12px;background:${isAct ? 'rgba(51,156,255,0.12)' : 'rgba(255,255,255,0.04)'};border:1px solid ${isAct ? 'rgba(51,156,255,0.35)' : 'rgba(255,255,255,0.1)'};border-radius:8px;transition:all 0.15s;" onmouseover="if(!${isAct}){this.style.borderColor='rgba(51,156,255,0.5)';this.style.background='rgba(51,156,255,0.06)'}" onmouseout="if(!${isAct}){this.style.borderColor='rgba(255,255,255,0.1)';this.style.background='rgba(255,255,255,0.04)'}">
+            <div class="xy-codex-row ${isAct ? 'is-active' : ''}">
               <div style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;min-width:0;" onclick="${isAct ? '' : `window.switchCodexTo('${p.id}')`}">
-                <i class="ph ${isAct ? 'ph-user-check' : 'ph-user'}" style="color:${isAct ? '#339cff' : 'inherit'};font-size:18px;flex-shrink:0;"></i>
+                <i class="ph ${isAct ? 'ph-user-check' : 'ph-user'}" style="color:${isAct ? 'var(--acc-tx)' : 'var(--tx2)'};font-size:18px;flex-shrink:0;"></i>
                 <div style="display:flex;flex-direction:column;min-width:0;">
                   <div style="display:flex;align-items:center;gap:6px;">
-                    <strong style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(p.name)}</strong>
-                    ${isAct ? '<span style="font-size:10.5px;opacity:0.85;background:rgba(51,156,255,0.25);color:#339cff;padding:1px 6px;border-radius:4px;flex-shrink:0;">当前使用中</span>' : ''}
+                    <strong style="font-size:13.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--tx);">${escapeHtml(p.name)}</strong>
+                    ${isAct ? '<span style="font-size:10.5px;background:var(--acc-soft);color:var(--acc-tx);padding:1px 6px;border-radius:4px;flex-shrink:0;">当前使用中</span>' : ''}
                     ${quotaPill}
                   </div>
-                  <span style="font-size:11.5px;opacity:0.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(emailText)}</span>
+                  <span class="xy-muted-text" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(emailText)}</span>
                 </div>
               </div>
               <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;margin-left:8px;">
                 ${isAct ? '' : `<button class="btn-ghost sm" onclick="window.switchCodexTo('${p.id}')" title="一键切换到此账号"><i class="ph ph-lightning"></i> 切换</button>`}
                 <button class="btn-ghost sm" onclick="event.stopPropagation();window.moveCodexProfile('${p.id}', 'up')" title="上移排序" ${i === 0 ? 'disabled style="opacity:0.25;cursor:not-allowed;"' : ''}><i class="ph ph-caret-up"></i></button>
                 <button class="btn-ghost sm" onclick="event.stopPropagation();window.moveCodexProfile('${p.id}', 'down')" title="下移排序" ${i === profiles.length - 1 ? 'disabled style="opacity:0.25;cursor:not-allowed;"' : ''}><i class="ph ph-caret-down"></i></button>
-                <button class="btn-ghost sm" style="color:#ef4444;" onclick="event.stopPropagation();window.deleteCodexProfile('${p.id}', '${encodeURIComponent(p.name)}')" title="从矩阵删除此账号"><i class="ph ph-trash"></i></button>
+                <button class="btn-ghost sm" style="color:var(--err);" onclick="event.stopPropagation();window.deleteCodexProfile('${p.id}', '${encodeURIComponent(p.name)}')" title="从矩阵删除此账号"><i class="ph ph-trash"></i></button>
               </div>
             </div>
           `;
@@ -649,20 +649,20 @@
     const tbody = document.getElementById('codexProfilesBody');
     if (tbody) {
       if (profiles.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" style="padding:16px;text-align:center;opacity:0.6;">暂无已登记账号预设，点击右上角即可添加</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="7" class="xy-empty-msg">暂无已登记账号预设，点击右上角即可添加</td></tr>';
       } else {
         tbody.innerHTML = profiles.map((p, i) => {
           const info = p.info || {};
           const isAct = p.is_active;
           const statusBadge = isAct
-            ? '<span style="background:rgba(16,185,129,0.2);color:#10b981;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;">当前使用</span>'
-            : '<span style="background:rgba(255,255,255,0.06);opacity:0.6;padding:2px 8px;border-radius:999px;font-size:11px;">备用</span>';
+            ? '<span style="background:var(--ok-soft);color:var(--ok);padding:2px 8px;border-radius:999px;font-size:11px;font-weight:600;">当前使用</span>'
+            : '<span style="background:var(--s3);color:var(--tx3);padding:2px 8px;border-radius:999px;font-size:11px;">备用</span>';
           let expText = '--';
           if (info.exp_minutes != null) {
-            expText = info.exp_minutes > 0 ? `剩 ${info.exp_minutes} 分钟` : `<span style="color:#ef4444;">已过期</span>`;
+            expText = info.exp_minutes > 0 ? `剩 ${info.exp_minutes} 分钟` : `<span style="color:var(--err);">已过期</span>`;
           }
           if (info.has_refresh) {
-            expText += ' <span style="color:#10b981;font-size:10.5px;">(有RT)</span>';
+            expText += ' <span style="color:var(--ok);font-size:10.5px;">(有RT)</span>';
           }
           const emailDisplay = info.email && info.email !== '未知邮箱' ? info.email : '--';
           const accIdDisplay = info.account_id && info.account_id !== '未知ID'
@@ -670,7 +670,7 @@
             : '--';
 
           return `
-            <tr draggable="true" data-profile-id="${p.id}" style="border-bottom:1px solid rgba(255,255,255,0.04);background:${isAct ? 'rgba(51,156,255,0.04)' : 'transparent'};transition:background 0.15s;">
+            <tr draggable="true" data-profile-id="${p.id}" class="xy-codex-tr ${isAct ? 'is-active' : ''}">
               <td style="padding:10px;white-space:nowrap;">
                 <span style="cursor:grab;display:inline-flex;align-items:center;padding:2px;opacity:0.6;margin-right:4px;" title="按住拖拽排序"><i class="ph ph-dots-six-vertical" style="font-size:15px;"></i></span>
                 <button class="btn-ghost sm" onclick="window.moveCodexProfile('${p.id}', 'up')" title="上移" ${i === 0 ? 'disabled style="opacity:0.25;cursor:not-allowed;"' : ''}><i class="ph ph-arrow-up"></i></button>
@@ -683,10 +683,10 @@
               <td style="padding:10px;"><code style="font-size:11px;opacity:0.8;">${escapeHtml(accIdDisplay)}</code></td>
               <td style="padding:10px;">${expText}</td>
               <td style="padding:10px;text-align:right;white-space:nowrap;">
-                ${isAct ? '<span style="font-size:12px;opacity:0.5;margin-right:8px;">生效中</span>' : `<button class="btn-ghost sm" onclick="window.switchCodexTo('${p.id}')" style="margin-right:6px;"><i class="ph ph-lightning"></i> 切换</button>`}
+                ${isAct ? '<span class="xy-muted-text" style="margin-right:8px;">生效中</span>' : `<button class="btn-ghost sm" onclick="window.switchCodexTo('${p.id}')" style="margin-right:6px;"><i class="ph ph-lightning"></i> 切换</button>`}
                 ${info.has_refresh ? `<button class="btn-ghost sm" onclick="window.refreshCodexToken('${p.id}')" title="用 RT 换取最新 Token" style="margin-right:6px;"><i class="ph ph-arrows-clockwise"></i> 续期</button>` : ''}
                 <button class="btn-ghost sm" onclick="window.openCodexModalById('${p.id}')" title="编辑预设" style="margin-right:6px;"><i class="ph ph-note-pencil"></i> 编辑</button>
-                <button class="btn-ghost sm" style="color:#ef4444;" onclick="window.deleteCodexProfile('${p.id}', '${encodeURIComponent(p.name)}')"><i class="ph ph-trash"></i> 删除</button>
+                <button class="btn-ghost sm" style="color:var(--err);" onclick="window.deleteCodexProfile('${p.id}', '${encodeURIComponent(p.name)}')"><i class="ph ph-trash"></i> 删除</button>
               </td>
             </tr>
           `;
@@ -709,7 +709,7 @@
       row.addEventListener('dragover', (e) => {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'move';
-        row.style.outline = '2px dashed #339cff';
+        row.style.outline = '2px dashed var(--acc)';
       });
       row.addEventListener('dragleave', () => {
         row.style.outline = '';
@@ -739,7 +739,7 @@
 
   window.switchCodexTo = async function(target) {
     const resEl = document.getElementById('codexSwitchResult');
-    if (resEl) resEl.innerHTML = '<span style="color:#339cff;"><i class="ph ph-spinner ph-spin"></i> 正在安全切换并重启客户端...</span>';
+    if (resEl) resEl.innerHTML = '<span style="color:var(--acc-tx);"><i class="ph ph-spinner ph-spin"></i> 正在安全切换并重启客户端...</span>';
     try {
       const resp = await fetch('/api/codex/switch', {
         method: 'POST',
@@ -748,13 +748,13 @@
       });
       const ret = await resp.json();
       if (ret.ok) {
-        if (resEl) resEl.innerHTML = `<span style="color:#10b981;"><i class="ph ph-check-circle"></i> ${ret.message}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--ok);"><i class="ph ph-check-circle"></i> ${ret.message}</span>`;
         fetchCodexStatus();
       } else {
-        if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 切换失败: ${ret.error || '未知错误'}</span>`;
+        if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 切换失败: ${ret.error || '未知错误'}</span>`;
       }
     } catch (e) {
-      if (resEl) resEl.innerHTML = `<span style="color:#ef4444;"><i class="ph ph-warning"></i> 切换请求异常: ${e.message}</span>`;
+      if (resEl) resEl.innerHTML = `<span style="color:var(--err);"><i class="ph ph-warning"></i> 切换请求异常: ${e.message}</span>`;
     }
   };
 

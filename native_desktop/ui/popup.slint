@@ -1,0 +1,92 @@
+// The translation window (`popup.py`). Sizes are screen pixels at size 1, like there; `u` turns them into this window's unit.
+import { Theme } from "theme.slint";
+
+component BarButton inherits Rectangle {
+    in property <string> text;
+    in property <string> label: text;
+    in property <length> u;
+    in property <bool> on;
+    callback clicked;
+    width: t.preferred-width + 18 * u;
+    accessible-role: button; accessible-label: label;
+    accessible-action-default => { root.clicked(); }
+    t := Text { text: root.text; font-size: 19 * root.u; color: root.on ? Theme.acc-tx : touch.has-hover ? Theme.tx : Theme.tx2; vertical-alignment: center; horizontal-alignment: center; width: 100%; height: 100%; }
+    touch := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export component TransPopup inherits Window {
+    in property <float> size: 1;          // chosen by the user, divided by the screen's scale factor
+    in property <string> badge;
+    in property <string> source;
+    in property <string> body;
+    in property <string> failure;
+    in property <string> hint;
+    in property <int> hint-kind;          // 0 quiet, 1 good, 2 bad, 3 accent
+    in property <bool> pinned;
+    in-out property <bool> expanded;
+    callback close; callback pin; callback speak; callback copy; callback retry; callback resized;
+    callback drag-start; callback drag;
+    property <length> u: size * 1px;
+    property <length> line: 25 * u;       // of the source text
+    property <bool> long: src.preferred-height > 2.5 * line;
+    property <length> src-height: source == "" ? 0px : min(src.preferred-height, (expanded ? 10 : 2) * line) + (long ? line : 0px) + 16 * u;
+    out property <length> wanted-width: 760 * u;
+    out property <length> wanted-height: min(780 * u, max(220 * u, 72 * u + src-height + max(136 * u, shown.preferred-height + 14 * u)));
+    changed wanted-height => { root.resized(); }
+    changed wanted-width => { root.resized(); }
+
+    title: "XY-Toolbox 翻译"; no-frame: true; always-on-top: true; background: Theme.s1;
+    width: wanted-width; height: wanted-height;
+    default-font-family: Theme.font;
+
+    keys := FocusScope {
+        key-pressed(e) => { if (e.text == Key.Escape) { root.close(); return accept; } reject }
+    }
+    Rectangle {
+        border-width: 1px; border-color: Theme.hair;
+        bar := Rectangle {
+            x: 1px; y: 1px; width: parent.width - 2px; height: 40 * root.u; background: Theme.s2;
+            mover := TouchArea {
+                mouse-cursor: move;
+                pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { root.drag-start(); } }
+                moved => { if (self.pressed) { root.drag(); } }
+            }
+            Text { x: 14 * root.u; width: parent.width - buttons.width - 24 * root.u; height: 100%; text: root.badge; font-size: 19 * root.u; color: Theme.tx2; vertical-alignment: center; overflow: elide; }
+            buttons := HorizontalLayout {
+                x: parent.width - self.width - 4 * root.u; width: self.preferred-width;
+                BarButton { u: root.u; text: "×"; label: "关闭翻译浮窗"; clicked => { root.close(); } }
+                BarButton { u: root.u; text: "复制"; label: "复制译文"; clicked => { root.copy(); } }
+                BarButton { u: root.u; text: "朗读"; label: "朗读译文"; clicked => { root.speak(); } }
+                BarButton { u: root.u; text: "置顶"; on: root.pinned; clicked => { root.pin(); } }
+            }
+        }
+        source-area := Rectangle {
+            y: bar.y + bar.height; width: 100%; height: root.src-height; visible: root.source != ""; clip: true;
+            Flickable {
+                x: 14 * root.u; y: 8 * root.u; width: parent.width - 28 * root.u; height: max(0px, parent.height - 16 * root.u - (root.long ? root.line : 0px));
+                interactive: root.expanded; viewport-height: max(self.height, src.preferred-height);
+                src := Text { width: parent.width; text: root.source; wrap: word-wrap; font-size: 19 * root.u; color: Theme.tx2; }
+            }
+            if root.long: Text { x: 14 * root.u; y: parent.height - 8 * root.u - root.line; height: root.line; text: root.expanded ? "收起" : "展开原文"; font-size: 19 * root.u; color: Theme.acc-tx; vertical-alignment: center; }
+            if root.long: TouchArea { mouse-cursor: pointer; clicked => { root.expanded = !root.expanded; } accessible-role: button; accessible-label: root.expanded ? "收起原文" : "展开原文"; accessible-action-default => { root.expanded = !root.expanded; } }
+            Rectangle { y: parent.height - 1px; height: 1px; background: Theme.hair; }
+        }
+        flick := Flickable {
+            x: 14 * root.u; y: bar.y + bar.height + root.src-height + 6 * root.u; width: parent.width - 28 * root.u; height: max(0px, parent.height - self.y - 34 * root.u);
+            viewport-height: max(self.height, shown.preferred-height);
+            shown := Text {
+                width: parent.width; wrap: word-wrap; font-size: 26 * root.u; color: Theme.tx;
+                text: root.body + (root.failure == "" ? "" : (root.body == "" ? "" : "\n") + "[翻译失败]");
+                accessible-role: text; accessible-label: self.text;
+                // New text stays in view while it arrives.
+                changed preferred-height => { flick.viewport-y = min(0px, flick.height - self.preferred-height); }
+            }
+        }
+        Text {
+            x: 14 * root.u; y: parent.height - 30 * root.u; width: parent.width - 28 * root.u; height: 30 * root.u;
+            text: root.hint; font-size: 16 * root.u; vertical-alignment: center; overflow: elide;
+            color: root.hint-kind == 1 ? Theme.ok : root.hint-kind == 2 ? #ff8a8a : root.hint-kind == 3 ? Theme.acc-tx : Theme.tx2;
+            if root.failure != "": TouchArea { mouse-cursor: pointer; clicked => { root.retry(); } accessible-role: button; accessible-label: "重试翻译"; accessible-action-default => { root.retry(); } }
+        }
+    }
+}

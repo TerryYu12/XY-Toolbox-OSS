@@ -1,17 +1,12 @@
-# Python
-__pycache__/
-*.pyc
-.venv/
-
 # 构建产物
-build/
+target/
 dist/
-rust_native/target/
-*.pyd
+__pycache__/
 
 # 运行数据（工具箱运行时生成，绝不入库）
 config.json
 *_cache.json
+_quota_config.json
 *_accounts.json
 clipboard_cache.json
 clash_node_check.json

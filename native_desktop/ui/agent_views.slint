@@ -1,0 +1,515 @@
+import { LineEdit, ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export struct CompareDatum { key: string, label: string, unit: string, value: string, preference: int, order: int }
+export struct Entry {
+    key: string, title: string, sub: string, badge: string, rank: int, ratio: float,
+    detail: string, agent-source: int, agent-search: string, active: bool,
+    availability: int, metrics: [CompareDatum], agent-model: string, pool-state: int, usage-badge: string
+}
+export struct AgentLane { title: string, rows: [Entry] }
+export struct WorkerChip { label: string, running: int, total: int }
+export struct ZoneSummary {
+    active-account: string, requests: string, tokens: string, in-pool: int, out-of-pool: int, pool-unknown: int
+}
+
+export struct ZoneActiveCard { id: string }
+/// One bank card. `top` and `tall` are worked out in Rust: a closed card shows its head, the next one lies over the rest.
+export struct ZoneDeckCard {
+    id: string, name: string, masked-email: string, plan: string, hint: string,
+    is-active: bool, open: bool, tone: int, top: int, tall: int,
+    confirm-switch: bool, confirm-delete: bool,
+    q1-label: string, q1: float, q1-text: string, q1-reset: string,
+    q2-label: string, q2: float, q2-text: string, q2-reset: string,
+    token-ttl: string, auto-refresh-text: string, auto-refresh-ok: bool, note: string
+}
+export struct ZoneQuotaBar { label: string, pct: float, pct-text: string, reset-text: string, is-secondary: bool }
+export struct ZonePipeStage { step: string, title: string, sub: string, status: string, level: int }
+export struct ZonePoolRow {
+    id: string, sub: string, name: string, provider-sub: string,
+    status-badge: string, status-level: int, in-pool: bool, pool-label: string,
+    quota-text: string, is-local: bool, can-switch: bool, can-pool: bool,
+    can-quota: bool, can-toggle: bool, enabled: bool, confirm-action: string
+}
+export struct ZoneEventRow { tag: string, title: string, detail: string, level: int }
+
+export global ZoneState {
+    // Account Zone (13 = OpenAI, 14 = Antigravity)
+    in property <ZoneActiveCard> active-card;
+    in property <[ZoneDeckCard]> deck-cards;
+    in property <int> deck-total-count: 0;
+    in property <bool> deck-all-expanded: false;
+    in property <int> deck-height: 0;
+    in property <int> deck-backups: 0;
+    in property <string> outer-track-cmd;
+    in property <string> inner-track-cmd;
+    in property <string> outer-arc-cmd;
+    in property <string> inner-arc-cmd;
+    in property <string> outer-pct-text;
+    in property <string> inner-pct-text;
+    in property <string> outer-label;
+    in property <string> inner-label;
+    in property <string> ring-center-val;
+    in property <string> ring-center-sub;
+    in property <[ZoneQuotaBar]> quota-bars;
+    in property <string> handoff-prompt-1;
+    in property <string> handoff-prompt-2;
+    in property <int> handoff-copied-idx: 0;
+
+    // Proxy Zone (16..=20)
+    in property <[ZonePipeStage]> pipe-stages;
+    in property <[ZonePoolRow]> pool-rows;
+    in property <[ZoneEventRow]> zone-events;
+    in property <string> pending-confirm-id;
+    in property <string> pending-confirm-action;
+
+    callback zone-action(string, string, string, bool); // action, target-id, sub, enabled
+    callback save-profile(string);
+    callback copy-handoff(int);
+    callback select-pool-row(string, string, string);
+    callback cancel-confirm();
+    callback toggle-deck-card(string);
+    callback toggle-deck-all();
+}
+
+component ZonePillBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> accent: false;
+    in property <bool> danger: false;
+    in property <bool> confirm-armed: false;
+    in property <bool> enabled: true;
+    in property <bool> compact: false;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    height: root.compact ? 26px : 32px;
+    min-width: lbl.preferred-width + (root.compact ? 16px : 22px);
+    preferred-width: self.min-width;
+    horizontal-stretch: 0; vertical-stretch: 0;
+    border-radius: root.compact ? 8px : 10px;
+    border-width: 1px;
+    border-color: root.confirm-armed || root.danger ? #DC2626 : (root.accent ? Theme.acc : Theme.hair);
+    background: root.confirm-armed ? #DC2626 : root.accent ? Theme.acc : (root.enabled && tap.has-hover ? Theme.s3 : Theme.s2);
+    opacity: root.enabled ? 1.0 : 0.45;
+    lbl := Text {
+        text: root.text;
+        color: root.confirm-armed ? #ffffff : root.accent ? (Theme.key == "warp" ? Theme.bg : #ffffff) : root.danger ? (Theme.key == "sepia" ? #B91C1C : #F87171) : Theme.tx;
+        font-size: root.compact ? 11px : 12px;
+        font-weight: root.accent || root.confirm-armed ? 700 : 600;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+// ======================== Pages 13 & 14: OpenAI / Antigravity Account Wallet Deck ========================
+
+component CardQuota inherits VerticalLayout {
+    in property <string> label;
+    in property <float> value;
+    in property <string> value-text;
+    in property <string> reset;
+    horizontal-stretch: 1; min-width: 0px; preferred-width: 0px; spacing: 5px;
+    HorizontalLayout {
+        Text { text: root.label; color: #ffffffa8; font-size: 11px; horizontal-stretch: 1; overflow: elide; }
+        Text { text: root.value-text; color: #ffffff; font-size: 12px; font-weight: 700; }
+    }
+    Rectangle {
+        height: 5px; border-radius: 2.5px; background: #ffffff2e;
+        Rectangle { x: 0px; height: parent.height; width: parent.width * max(0, min(1, root.value)); border-radius: 2.5px; background: root.value < 0.2 ? #F59E7A : #ffffffe0; }
+    }
+    Text { text: root.reset; color: #ffffff8a; font-size: 10px; overflow: elide; }
+}
+
+component BankCard inherits Rectangle {
+    in property <ZoneDeckCard> card;
+    in property <string> brand;
+    in property <color> accent;
+    in property <bool> actions-enabled;
+    callback toggle();
+    callback act(string);
+    // The account in use keeps the warm near-black; the others get their own colour, so each is known at a glance.
+    property <color> from: root.card.is-active ? #1F1A15 : root.card.tone == 0 ? #14213A : root.card.tone == 1 ? #11291F : root.card.tone == 2 ? #2A1731 : root.card.tone == 3 ? #1C232B : #321619;
+    property <color> to: root.card.is-active ? root.accent.darker(90%) : root.card.tone == 0 ? #2F5490 : root.card.tone == 1 ? #2B6A4E : root.card.tone == 2 ? #714079 : root.card.tone == 3 ? #4A5B6F : #843B46;
+    border-radius: 18px; border-width: root.card.is-active ? 1.5px : 1px;
+    border-color: root.card.is-active ? root.accent : #ffffff30;
+    background: root.from;
+    accessible-role: button;
+    accessible-label: (root.card.open ? "收起 " : "展开 ") + root.card.name;
+    accessible-action-default => { root.toggle(); }
+    drop-shadow-blur: 10px; drop-shadow-color: #00000038; drop-shadow-offset-y: -2px;
+
+    // A lighter sweep on the right. Drawn with the card's own corners: the renderer does not cut children to round ones.
+    Path {
+        x: 1px; y: 1px; width: parent.width - 2px; height: parent.height - 2px;
+        viewbox-x: 0; viewbox-y: 0; viewbox-width: self.width / 1px; viewbox-height: self.height / 1px;
+        fill: root.to; stroke: transparent; opacity: 0.55;
+        MoveTo { x: parent.width / 1px * 0.70; y: 0; }
+        LineTo { x: parent.width / 1px - 19; y: 0; }
+        ArcTo { x: parent.width / 1px - 2; y: 17; radius-x: 17; radius-y: 17; sweep: true; }
+        LineTo { x: parent.width / 1px - 2; y: parent.height / 1px - 19; }
+        ArcTo { x: parent.width / 1px - 19; y: parent.height / 1px - 2; radius-x: 17; radius-y: 17; sweep: true; }
+        LineTo { x: parent.width / 1px * 0.44; y: parent.height / 1px - 2; }
+        CubicTo { control-1-x: parent.width / 1px * 0.62; control-1-y: parent.height / 1px * 0.74; control-2-x: parent.width / 1px * 0.70; control-2-y: parent.height / 1px * 0.42; x: parent.width / 1px * 0.70; y: 0; }
+        Close { }
+    }
+
+    tap := TouchArea { mouse-cursor: pointer; clicked => { root.toggle(); } }
+    if tap.has-hover && !root.card.open: Rectangle { border-radius: 18px; background: #ffffff12; }
+
+    HorizontalLayout {
+        x: 18px; y: 0px; width: parent.width - 36px; height: 54px; spacing: 9px;
+        VerticalLayout {
+            alignment: center; horizontal-stretch: 0;
+            Rectangle {
+                height: 21px; width: plan.preferred-width + 14px; border-radius: 6px; background: #F5EEE3;
+                plan := Text { text: root.card.plan; color: #1F1A15; font-size: 10px; font-weight: 800; width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center; }
+            }
+        }
+        Text { text: root.card.name; color: #F8F3EA; font-size: 15px; font-weight: 700; vertical-alignment: center; overflow: elide; horizontal-stretch: 1; min-width: 0px; }
+        if root.card.is-active: Text { text: "● 使用中"; color: #9FD6B5; font-size: 11.5px; font-weight: 700; vertical-alignment: center; }
+        if !root.card.open && root.card.hint != "": Text { text: root.card.hint; color: #ffffffd0; font-size: 11.5px; font-weight: 600; vertical-alignment: center; }
+        Text { text: root.card.open ? "▲" : "▼"; color: #ffffff9c; font-size: 8px; vertical-alignment: center; }
+    }
+    if root.card.open: VerticalLayout {
+        x: 18px; y: 54px; width: parent.width - 36px; height: 236px - 54px - 14px; spacing: 11px; alignment: space-between;
+        HorizontalLayout {
+            // chip
+            Rectangle {
+                width: 36px; height: 26px; border-radius: 5px; background: #CFAB63;
+                Rectangle { x: 0px; y: 8px; width: parent.width; height: 1px; background: #7A5A2466; }
+                Rectangle { x: 0px; y: 17px; width: parent.width; height: 1px; background: #7A5A2466; }
+                Rectangle { x: 12px; y: 0px; width: 1px; height: parent.height; background: #7A5A2466; }
+                Rectangle { x: 23px; y: 0px; width: 1px; height: parent.height; background: #7A5A2466; }
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text { text: root.brand; color: #ffffff90; font-size: 11px; font-weight: 800; letter-spacing: 1.6px; vertical-alignment: center; }
+        }
+        Text { text: root.card.masked-email; color: #F1E8DB; font-size: 14px; letter-spacing: 0.8px; overflow: elide; }
+        if root.card.note == "": HorizontalLayout {
+            spacing: 20px;
+            CardQuota { label: root.card.q1-label; value: root.card.q1; value-text: root.card.q1-text; reset: root.card.q1-reset; }
+            CardQuota { label: root.card.q2-label; value: root.card.q2; value-text: root.card.q2-text; reset: root.card.q2-reset; }
+        }
+        if root.card.note != "": Text { text: root.card.note; color: #ffffffb0; font-size: 12px; wrap: word-wrap; }
+        HorizontalLayout {
+            height: 26px; spacing: 7px;
+            if root.card.note == "": VerticalLayout {
+                horizontal-stretch: 1; min-width: 0px; alignment: center;
+                Text { text: "Token " + (root.card.token-ttl == "已过期" ? "" : "剩 ") + root.card.token-ttl; color: #ffffffa8; font-size: 10.5px; overflow: elide; }
+                Text { text: "自动续期" + root.card.auto-refresh-text; color: root.card.auto-refresh-ok ? #9FD6B5 : #FBBF24; font-size: 10.5px; overflow: elide; }
+            }
+            if !root.card.is-active: ZonePillBtn { text: "查额"; compact: true; enabled: root.actions-enabled; clicked => { root.act("quota"); } }
+            if !root.card.is-active: ZonePillBtn {
+                text: root.card.confirm-delete ? "确认删" : "删除"; compact: true; danger: true; confirm-armed: root.card.confirm-delete;
+                enabled: root.actions-enabled; clicked => { root.act("delete"); }
+            }
+            if !root.card.is-active: ZonePillBtn {
+                text: root.card.confirm-switch ? "确认切换" : "切换到此号"; compact: true; accent: !root.card.confirm-switch; confirm-armed: root.card.confirm-switch;
+                enabled: root.actions-enabled; clicked => { root.act("switch"); }
+            }
+        }
+    }
+}
+
+export component AccountZoneView inherits Rectangle {
+    in property <int> page;
+    in property <string> zone-title;
+    in property <color> zone-accent: Theme.acc;
+    in property <[Entry]> panel-rows;
+    in property <ZoneSummary> zone-summary;
+    in property <string> panel-key;
+    in property <string> panel-title;
+    in property <string> panel-subtitle;
+    in property <string> panel-detail;
+    in property <string> panel-status;
+    in property <bool> section-mode;
+    in-out property <bool> section-confirm;
+    in-out property <string> section-name;
+    in property <bool> sections-enabled;
+    in property <bool> busy;
+    callback section-action(string);
+    callback select-row(string, string, string, string);
+    callback refresh();
+
+    ScrollView {
+        width: parent.width; height: parent.height;
+        VerticalLayout {
+            alignment: start;
+            padding-right: 10px;
+            spacing: 14px;
+
+            // Header Bar with Inline Save-Current Form & Mode Tabs (matches 07_5df10958.html)
+            HorizontalLayout {
+                spacing: 10px;
+                Text { text: root.zone-title; color: Theme.tx; font-size: 21px; font-weight: 800; vertical-alignment: center; }
+                Rectangle {
+                    height: 32px; border-radius: 10px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                    HorizontalLayout {
+                        padding: 3px; spacing: 3px;
+                        Rectangle {
+                            height: 26px; min-width: t1.preferred-width + 18px; border-radius: 8px;
+                            background: root.section-mode ? Theme.acc : transparent;
+                            t1 := Text {
+                                text: "账号卡组";
+                                color: root.section-mode ? (Theme.key == "warp" ? Theme.bg : #ffffff) : Theme.tx2;
+                                font-size: 12px; font-weight: 700;
+                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.section-action("profiles"); } }
+                        }
+                        Rectangle {
+                            height: 26px; min-width: t2.preferred-width + 18px; border-radius: 8px;
+                            background: !root.section-mode ? Theme.acc : transparent;
+                            t2 := Text {
+                                text: "本机用量";
+                                color: !root.section-mode ? (Theme.key == "warp" ? Theme.bg : #ffffff) : Theme.tx2;
+                                font-size: 12px; font-weight: 700;
+                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                            }
+                            TouchArea { mouse-cursor: pointer; clicked => { root.section-action("usage"); } }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if root.section-mode && root.sections-enabled: HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 6px;
+                    LineEdit {
+                        width: 168px;
+                        horizontal-stretch: 0;
+                        placeholder-text: "输入预设名称…";
+                        text <=> root.section-name;
+                        accepted => { ZoneState.save-profile(root.section-name); }
+                    }
+                    ZonePillBtn {
+                        text: "保存当前登录";
+                        accent: true;
+                        enabled: !root.busy && root.section-name != "";
+                        clicked => { ZoneState.save-profile(root.section-name); }
+                    }
+                }
+                ZonePillBtn {
+                    text: root.busy ? "同步中" : "刷新";
+                    enabled: !root.busy;
+                    clicked => { root.refresh(); }
+                }
+            }
+
+            if root.panel-status != "": Text {
+                text: root.panel-status; color: Theme.tx2; font-size: 11.5px; overflow: elide;
+            }
+
+            // Mode A: Stacked Wallet-Card Deck + Concentric Quota Rings + Handoff Prompts
+            if root.section-mode: HorizontalLayout {
+                spacing: 16px;
+
+                // Left Column: Hero Dark Wallet Card + Stepped Foldable Backup Deck (per 07_5df10958.html)
+                VerticalLayout {
+                    width: 416px; horizontal-stretch: 0; spacing: 0px;
+
+                    // Every account is a whole bank card, held in a wallet: closed ones show their head, the open one all of it.
+                    Rectangle {
+                        height: ZoneState.deck-height * 1px;
+                        animate height { duration: 220ms; easing: ease-out; }
+                        clip: true;
+                        for card in ZoneState.deck-cards: BankCard {
+                            x: 2px; width: parent.width - 4px; y: card.top * 1px; height: card.tall * 1px;
+                            animate y, height { duration: 220ms; easing: ease-out; }
+                            card: card; accent: root.zone-accent;
+                            brand: root.page == 14 ? "ANTIGRAVITY" : "CODEX";
+                            actions-enabled: !root.busy && root.sections-enabled;
+                            toggle => {
+                                ZoneState.toggle-deck-card(card.id);
+                                if !card.is-active { root.select-row(card.id, card.name, card.masked-email, card.plan + " · " + card.hint); }
+                            }
+                            act(kind) => { ZoneState.zone-action(kind, card.id, "", false); }
+                        }
+                        // The wallet's pocket: the cards' lower ends go in here.
+                        Rectangle {
+                            x: 0px; y: parent.height - 16px; width: parent.width; height: 32px;
+                            border-radius: 14px; background: Theme.s3; border-width: 1px; border-color: Theme.hair;
+                        }
+                    }
+
+                    // Deck Footer Strip + Toggle All
+                    HorizontalLayout {
+                        padding-top: 12px; spacing: 8px;
+                        Text {
+                            text: ZoneState.deck-total-count > 0
+                                ? "共 \{ZoneState.deck-total-count} 个账号 · 点卡片展开整张"
+                                : "暂无已保存备用账号，右上角可保存当前登录";
+                            color: Theme.tx2; font-size: 11.5px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
+                        }
+                        if ZoneState.pending-confirm-id != "": ZonePillBtn {
+                            text: "取消确认"; compact: true; clicked => { ZoneState.cancel-confirm(); }
+                        }
+                        if ZoneState.deck-backups > 0: ZonePillBtn {
+                            text: ZoneState.deck-all-expanded ? "收回卡包" : "展开全部";
+                            compact: true;
+                            clicked => { ZoneState.toggle-deck-all(); }
+                        }
+                    }
+                }
+
+                // Right Column: Concentric Dual Quota Rings + Session Handoff Prompts
+                VerticalLayout {
+                    horizontal-stretch: 1; min-width: 0px; spacing: 14px;
+
+                    // Dual Quota Concentric Rings Card
+                    Rectangle {
+                        border-radius: 16px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                        VerticalLayout {
+                            padding: 16px; spacing: 14px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                Text { text: "双环配额仪表盘"; color: Theme.tx; font-size: 15px; font-weight: 800; horizontal-stretch: 1; vertical-alignment: center; }
+                                if ZoneState.active-card.id != "": ZonePillBtn {
+                                    text: "刷新额度"; compact: true; enabled: !root.busy;
+                                    clicked => { ZoneState.zone-action("quota", ZoneState.active-card.id, "", false); }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 18px;
+                                // 140x140 SVG Concentric Dual Quota Rings
+                                Rectangle {
+                                    width: 140px; height: 140px; horizontal-stretch: 0; vertical-stretch: 0;
+                                    Path {
+                                        x: 0px; y: 0px; width: 140px; height: 140px;
+                                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 140; viewbox-height: 140;
+                                        commands: ZoneState.outer-track-cmd;
+                                        stroke: Theme.s3; stroke-width: 9px; fill: transparent;
+                                    }
+                                    Path {
+                                        x: 0px; y: 0px; width: 140px; height: 140px;
+                                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 140; viewbox-height: 140;
+                                        commands: ZoneState.inner-track-cmd;
+                                        stroke: Theme.s3; stroke-width: 8px; fill: transparent;
+                                    }
+                                    if ZoneState.outer-arc-cmd != "": Path {
+                                        x: 0px; y: 0px; width: 140px; height: 140px;
+                                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 140; viewbox-height: 140;
+                                        commands: ZoneState.outer-arc-cmd;
+                                        stroke: root.zone-accent; stroke-width: 9px; fill: transparent;
+                                    }
+                                    if ZoneState.inner-arc-cmd != "": Path {
+                                        x: 0px; y: 0px; width: 140px; height: 140px;
+                                        viewbox-x: 0; viewbox-y: 0; viewbox-width: 140; viewbox-height: 140;
+                                        commands: ZoneState.inner-arc-cmd;
+                                        stroke: #2E5BA8; stroke-width: 8px; fill: transparent;
+                                    }
+                                    VerticalLayout {
+                                        width: parent.width; height: parent.height; alignment: center; spacing: 1px;
+                                        Text { text: ZoneState.ring-center-val; color: Theme.tx; font-size: 20px; font-weight: 800; horizontal-alignment: center; }
+                                        Text { text: ZoneState.ring-center-sub; color: Theme.tx2; font-size: 10px; horizontal-alignment: center; }
+                                    }
+                                }
+
+                                // Window Bars Breakdown
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 10px;
+                                    for qb in ZoneState.quota-bars: VerticalLayout {
+                                        spacing: 4px;
+                                        HorizontalLayout {
+                                            spacing: 6px;
+                                            Rectangle {
+                                                width: 8px; height: 8px; border-radius: 4px;
+                                                background: qb.is-secondary ? #2E5BA8 : root.zone-accent;
+                                            }
+                                            Text { text: qb.label; color: Theme.tx; font-size: 12.5px; font-weight: 700; horizontal-stretch: 1; overflow: elide; }
+                                            Text { text: qb.pct-text; color: qb.is-secondary ? #2E5BA8 : Theme.acc-tx; font-size: 12px; font-weight: 700; }
+                                        }
+                                        Rectangle {
+                                            height: 7px; border-radius: 3.5px; background: Theme.s3; clip: true;
+                                            Rectangle {
+                                                x: 0px; y: 0px; height: parent.height; border-radius: 3.5px;
+                                                width: parent.width * max(0.0, min(1.0, qb.pct));
+                                                background: qb.is-secondary ? #2E5BA8 : root.zone-accent;
+                                            }
+                                        }
+                                        if qb.reset-text != "": Text { text: qb.reset-text; color: Theme.tx2; font-size: 10.5px; }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Handoff Prompts (matches webui/index.html:1721 & 1736)
+                    Rectangle {
+                        border-radius: 16px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                        VerticalLayout {
+                            padding: 16px; spacing: 10px;
+                            HorizontalLayout {
+                                Text { text: "切号后一键接力提示词"; color: Theme.tx; font-size: 14.5px; font-weight: 800; horizontal-stretch: 1; }
+                                Text { text: "切完新号直接粘贴到对话继续任务"; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                            }
+                            Rectangle {
+                                border-radius: 12px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                                VerticalLayout {
+                                    padding: 11px; spacing: 6px;
+                                    HorizontalLayout {
+                                        Text { text: "① 原对话续接（推荐）"; color: Theme.tx; font-size: 12px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+                                        ZonePillBtn {
+                                            text: ZoneState.handoff-copied-idx == 1 ? "已复制 ✓" : "复制提示词";
+                                            compact: true; accent: ZoneState.handoff-copied-idx == 1;
+                                            clicked => { ZoneState.copy-handoff(1); }
+                                        }
+                                    }
+                                    Text { text: ZoneState.handoff-prompt-1; color: Theme.tx2; font-size: 11.5px; wrap: word-wrap; }
+                                }
+                            }
+                            Rectangle {
+                                border-radius: 12px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                                VerticalLayout {
+                                    padding: 11px; spacing: 6px;
+                                    HorizontalLayout {
+                                        Text { text: "② 新会话接力 · 省 Token"; color: Theme.tx; font-size: 12px; font-weight: 700; horizontal-stretch: 1; vertical-alignment: center; }
+                                        ZonePillBtn {
+                                            text: ZoneState.handoff-copied-idx == 2 ? "已复制 ✓" : "复制提示词";
+                                            compact: true; accent: ZoneState.handoff-copied-idx == 2;
+                                            clicked => { ZoneState.copy-handoff(2); }
+                                        }
+                                    }
+                                    Text { text: ZoneState.handoff-prompt-2; color: Theme.tx2; font-size: 11.5px; wrap: word-wrap; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Mode B: 本机用量 (preserved toggle)
+            if !root.section-mode: Rectangle {
+                border-radius: 16px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 14px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 12px;
+                        Text { text: "本机历史用量分组"; color: Theme.tx; font-size: 15px; font-weight: 700; horizontal-stretch: 1; }
+                        if root.zone-summary.requests != "": Text { text: "请求 " + root.zone-summary.requests; color: Theme.tx2; font-size: 12px; }
+                        if root.zone-summary.tokens != "": Text { text: "Token " + root.zone-summary.tokens; color: Theme.acc-tx; font-size: 12px; font-weight: 700; }
+                    }
+                    if root.panel-rows.length == 0: Text { text: "暂无本机用量数据"; color: Theme.tx2; font-size: 12.5px; height: 48px; vertical-alignment: center; }
+                    for r in root.panel-rows: Rectangle {
+                        min-height: 48px; border-radius: 10px;
+                        background: root.panel-key == r.key ? Theme.acc-soft : Theme.s2;
+                        border-width: 1px; border-color: root.panel-key == r.key ? root.zone-accent : Theme.hair;
+                        TouchArea { mouse-cursor: pointer; clicked => { root.select-row(r.key, r.title, r.sub, r.detail); } }
+                        HorizontalLayout {
+                            padding: 10px; spacing: 8px;
+                            VerticalLayout {
+                                horizontal-stretch: 1; spacing: 2px;
+                                Text { text: r.title; color: Theme.tx; font-size: 13px; font-weight: 700; overflow: elide; }
+                                if r.sub != "": Text { text: r.sub; color: Theme.tx2; font-size: 11px; overflow: elide; }
+                            }
+                            Text { text: r.usage-badge != "" ? r.usage-badge : r.badge; color: Theme.acc-tx; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

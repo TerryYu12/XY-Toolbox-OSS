@@ -1,12 +1,12 @@
 # 小宇工具箱开源版（XiaoyuToolbox-OSS）
 
-[![Release](https://img.shields.io/github/v/release/TerryYu12/XiaoyuToolbox-OSS?label=Release&color=blue)](https://github.com/TerryYu12/XiaoyuToolbox-OSS/releases/latest)
-[![Build & Release](https://github.com/TerryYu12/XiaoyuToolbox-OSS/actions/workflows/build-release.yml/badge.svg)](https://github.com/TerryYu12/XiaoyuToolbox-OSS/actions/workflows/build-release.yml)
+[![Release](https://img.shields.io/github/v/release/TerryYu12/XY-Toolbox-OSS?label=Release&color=blue)](https://github.com/TerryYu12/XY-Toolbox-OSS/releases/latest)
+[![Build & Release](https://github.com/TerryYu12/XY-Toolbox-OSS/actions/workflows/build-release.yml/badge.svg)](https://github.com/TerryYu12/XY-Toolbox-OSS/actions/workflows/build-release.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板历史、Winapp2 智能磁盘清理、Clash 节点测速与 IP 质量审计、AI 权威天梯榜单、OpenAI 与 Antigravity 桌面端账号切换管家、Epic 每周喜加一。
+Windows 桌面轻量实用工具合集：划词翻译、系统 OCR、剪贴板历史、Winapp2 智能磁盘清理、Clash 节点测速与 IP 质量审计、AI 权威天梯榜单、OpenAI 与 Antigravity 桌面端账号切换管家、Epic 每周喜加一。
 
-基于 **pywebview（WebView2）原生窗口 + 本地 8790 服务 + 系统托盘常驻** 构建。全部配置与运行缓存落在本地，不向系统目录写入无用残留，绿色便携。
+基于 **Rust + Slint 原生窗口 + 内置本地 8790 服务 + 系统托盘常驻** 构建，运行时不需要 Python。全部配置与运行缓存落在本地，不向系统目录写入无用残留，绿色便携。
 
 ---
 
@@ -26,6 +26,7 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
   - [直接下载（推荐）](#直接下载推荐)
   - [从源码运行](#从源码运行)
   - [打包单文件 Exe](#打包单文件-exe)
+  - [源码结构](#源码结构)
 - [运行数据与便携性规范](#运行数据与便携性规范)
 - [节点检测使用说明](#节点检测使用说明)
 - [开源依赖与致谢](#开源依赖与致谢)
@@ -35,11 +36,19 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
 
 ## 功能全景与截图
 
+> 截图来自原生窗口，账号、用量、磁盘等均为演示数据；模型天梯为公开榜单。
+
 ### 1. 仪表盘与 Token 监控
 
 ![仪表盘全景](assets/screenshots/dashboard.png)
 
+![使用概览与用量排行](assets/screenshots/usage_insight.png)
+
 - **本地 Agent 记账全景**：统计本地 Codex Desktop、Antigravity 等开发工具的会话消耗，展示输入、输出、缓存读取 Token 量与成本核算。
+- **更多 Agent**：装了就自动出现，包括 Gemini CLI、Qoder、CodeBuddy、Grok Build、Kimi Code、MiniMax Code、Devin、Droid、Cline、StepCode、Raft、Cindy、LiveAgent、Alma、CatPaw、Dim、OpenMausBot。装在 WSL 里的 Claude Code、Codex 等也会计入（只读正在运行的发行版）。
+- **使用概览与排行**：会话数、提问、工具调用、活跃时长、连续天数、活跃时段，以及会话、项目、工具、技能、推理强度的排行。
+- **额度监控条**：自动读取本机 Codex、Claude、Antigravity 客户端的 5 小时与周额度，以及 GitHub Copilot、Kiro、ZCode GLM 套餐的额度，剩余百分比与重置时间一屏可见；支持手动刷新与开机自动抓取。
+- **数据目录自动识别**：遵循各工具自己的环境变量（`CODEX_HOME`、`CLAUDE_CONFIG_DIR`、`HERMES_HOME`、`XDG_DATA_HOME` 等），并合并 `~/.codex-work` 这类多账号目录；识别不到时可在额度条的齿轮里手填。
 - **实时生成速率**：近 10 分钟生成速率图表，支持 `tok/s` 与 `tok/min` 切换。
 - **系统状态监视**：实时掌握本机 CPU、内存占用与网络 IO 流量。
 
@@ -53,7 +62,7 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
 - **多引擎分流与故障接力**：
   - **云端免密极速**：Google、百度、MyMemory 多通道自动接力。
   - **自定义 AI 接口**：可配置任意兼容 OpenAI 规范的 API 端点（OpenAI、DeepSeek、SiliconFlow 等），自由填入 API Key 与目标模型。
-- **离线原生 OCR**：基于 Windows 原生运行时 `Windows.Media.Ocr`（WinRT 投影），纯本地图片文字提取，不上传任何图像至云端，隐私无忧。
+- **离线原生 OCR**：基于 Windows 原生运行时 `Windows.Media.Ocr`，纯本地图片文字提取，不上传任何图像至云端，隐私无忧。
 
 ---
 
@@ -76,7 +85,7 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
 
 - **社区规则驱动**：基于 Winapp2 社区 3000+ 条清理规则，靶向扫描系统临时文件、各软件应用缓存与无用残留。
 - **SpaceSniffer 空间透视**：内置 Treemap 矩形树状图引擎，直观可视化大文件与空间占用分布。
-- **安全防误删保障**：扫描结果按风险分级（安全 / 需注意 / 谨慎），默认全不勾选；文件清理调用 Windows 原生回收站（`send2trash`），随时可撤销还原。
+- **安全防误删保障**：扫描结果按风险分级（安全 / 需注意 / 谨慎），默认全不勾选；文件清理送入 Windows 回收站，可还原。
 
 ---
 
@@ -104,7 +113,7 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
 ![AI 权威模型天梯](assets/screenshots/ai_rankings.png)
 
 - **全球权威天梯榜单**：聚合 Artificial Analysis 智能指数榜、LMSYS Chatbot Arena 人类偏好榜、LiveBench 客观基准等权威榜单，涵盖代码、开源、性价比等多维度筛选。
-- **每日要闻与快讯聚合**：自动追踪全球 AI 前沿动态与多源 RSS 资讯。
+- **每日要闻与快讯聚合**：自动追踪多源 RSS 资讯，并按天汇总成每日要闻。
 
 ---
 
@@ -135,8 +144,8 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
 ## 运行环境要求
 
 - **操作系统**：Windows 10 19045+ / Windows 11（依赖系统内置 WebView2 运行时）
-- **Python 环境**：Python 3.11（推荐使用 [uv](https://github.com/astral-sh/uv) 管理的 standalone Python）
-- **Node.js**（可选）：仅前端开发及 `node --check` 语法校验时需要，日常运行无需安装
+- **WebView2 运行时**：只有 Epic 领取窗口用到，系统通常已内置
+- **Rust**（仅从源码编译时需要）：stable 工具链
 
 ---
 
@@ -144,42 +153,44 @@ Windows 桌面轻量实用工具合集：划词翻译、离线 OCR、剪贴板�
 
 ### 直接下载（推荐）
 
-前往 [GitHub Releases 页面](https://github.com/TerryYu12/XiaoyuToolbox-OSS/releases/latest) 下载最新发布的绿色免安装压缩包：
+前往 [GitHub Releases 页面](https://github.com/TerryYu12/XY-Toolbox-OSS/releases/latest) 下载最新发布的绿色免安装压缩包：
 
 - 下载 `XiaoyuToolbox-OSS-v*-win-x64.zip`；
 - 解压到任意你喜欢的目录（如 `D:\Program\XiaoyuToolbox`）；
-- 双击运行 `XiaoyuToolbox-OSS.exe` 即可（无需安装任何 Python 运行库）。
+- 双击运行 `XiaoyuToolbox-OSS.exe` 即可（不需要安装其他运行库）。
 
 ### 从源码运行
 
 ```bat
-git clone https://github.com/TerryYu12/XiaoyuToolbox-OSS.git
-cd XiaoyuToolbox-OSS
-
-:: 创建并激活虚拟环境
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
-
-:: 运行主程序
-.venv\Scripts\python toolbox_main.py
+git clone https://github.com/TerryYu12/XY-Toolbox-OSS.git
+cd XY-Toolbox-OSS\native_desktop
+cargo run --release -- --standalone --data "%LOCALAPPDATA%\XiaoyuToolbox\data"
 ```
 
-启动后托盘常驻，WebUI 与本地 API 驻留在 `http://127.0.0.1:8790`。
+启动后托盘常驻，本地 API 在 `http://127.0.0.1:8790`。只想看界面可以加 `--demo`，全部使用示例数据。
 
 ### 打包单文件 Exe
 
-打包脚本基于 PyInstaller，编译为单文件绿色免安装可执行程序：
-
 ```bat
-:: 设置 tcl/tk 路径（避免 Python standalone 布局下漏收 tkinter）
-set TCL_LIBRARY=<你的 Python 目录>\tcl\tcl8.6
-set TK_LIBRARY=<你的 Python 目录>\tcl\tk8.6
-
-:: 执行打包
-.venv\Scripts\python -m PyInstaller XiaoyuToolbox-OSS.spec --noconfirm
+cd native_desktop
+cargo build --release
+cd ..
+mkdir dist
+copy native_desktop\target\release\xiaoyu-native-preview.exe dist\XiaoyuToolbox-OSS.exe
+python tools\package_oss_zip.py
 ```
 
-构建完成后产物位于 `dist\XiaoyuToolbox-OSS.exe`，大小约为 45MB，双击即可直接运行。
+最后一步生成压缩包和校验文件，需要 Python 3，可以跳过。
+
+### 源码结构
+
+| 目录 | 内容 |
+|---|---|
+| `native_desktop/` | Slint 桌面窗口、托盘、热键、翻译浮窗、OCR |
+| `rust_backend/` | 本机服务：用量统计、额度、账号切换、资讯榜单、清理、节点检测 |
+| `webui/` | 浏览器版界面，由本机服务在 8790 提供 |
+
+2.6.0 及更早的 Python 版在 git 历史里。
 
 ---
 
@@ -203,22 +214,23 @@ set TK_LIBRARY=<你的 Python 目录>\tcl\tk8.6
 
 | 开源项目 / 库 | 用途与集成形态 |
 |---|---|
-| [pywebview](https://github.com/r0x0r/pywebview) | 原生桌面窗口宿主容器（基于 WebView2） |
-| [PyInstaller](https://pyinstaller.org) | 单文件便携版 exe 打包构建 |
-| [psutil](https://github.com/giampaolo/psutil) | 系统资源监控、进程探测与常驻守护 |
-| [PyYAML](https://pyyaml.org) | Clash / Mihomo 配置文件的解析与导出 |
-| [Pillow](https://python-pillow.org) | 屏幕截图、图标与图像预处理 |
-| [send2trash](https://github.com/arsenetar/send2trash) | 磁盘清理文件安全删除（送入系统回收站） |
-| [python-zstandard](https://pypi.org/project/zstandard/) | 仪表盘 DSH 多帧 zstd 会话与 Codex `.jsonl.zst` 回退解压 |
-| [PyO3](https://pyo3.rs/) / [rayon](https://github.com/rayon-rs/rayon) / [serde](https://serde.rs/) / [memchr](https://github.com/BurntSushi/memchr) / [aho-corasick](https://github.com/BurntSushi/aho-corasick) / [chrono](https://github.com/chronotope/chrono) / [zstd-rs](https://github.com/gyscos/zstd-rs) | 可选 Rust 原生加速扩展 `_xy_native`（`rust_native/`），用于磁盘扫描、Codex rollout 索引与 `.jsonl`/`.jsonl.zst` 解析、Parquet 解码、榜单投影与 Claude 日志解析 |
-| [winsdk / pywinrt](https://github.com/doloopwhile/pywinrt) | 接入 Windows.Media.Ocr 原生离线 OCR 引擎 |
+| [Slint](https://github.com/slint-ui/slint)（GPL-3.0 / 免版税 / 商业三选一，本项目按其[免版税许可](https://github.com/slint-ui/slint/blob/master/LICENSES/LicenseRef-Slint-Royalty-free-2.0.md)使用） | 桌面窗口界面 |
+| [webview2-com 0.39.1](https://github.com/wravery/webview2-rs)（MIT） / [Microsoft WebView2 SDK](https://www.nuget.org/packages/Microsoft.Web.WebView2/)（`WebView2Loader.dll`） | Epic 领取窗口通过 COM 接入 WebView2，随程序嵌入微软加载器，运行时由系统提供 |
+| [windows-rs](https://github.com/microsoft/windows-rs) | Windows API 绑定，含系统 OCR（`Windows.Media.Ocr`） |
+| [rusqlite](https://github.com/rusqlite/rusqlite) / [SQLite](https://sqlite.org) | 读取各 Agent 的本机数据库 |
+| [serde](https://serde.rs/) / [regex](https://github.com/rust-lang/regex) / [chrono](https://github.com/chronotope/chrono) / [roxmltree](https://github.com/RazrFalcon/roxmltree) / [zstd-rs](https://github.com/gyscos/zstd-rs) / [flate2](https://github.com/rust-lang/flate2-rs) / [base64](https://github.com/marshallpierce/rust-base64) / [image](https://github.com/image-rs/image) / [ureq](https://github.com/algesten/ureq) | 数据解析、压缩、图片与 HTTP |
+| [yetone/magpie](https://github.com/yetone/magpie)（MIT） | `rust_backend/src/homes.rs` 参考其 `internal/appdir` 的目录查找规则；`insight.rs` 的统计口径参照其 `internal/sessions`；`agents.rs`、`quota_more.rs` 的会话格式与额度接口由其 `internal/sessions`、`internal/provider` 移植（MIT，Copyright (c) 2026 yetone） |
 | [winapp2](https://github.com/Mosca1337/Winapp2) | 社区驱动的垃圾清理规则库（按需下载） |
 | [Clash Verge Rev](https://github.com/clash-verge-rev/clash-verge-rev) | 节点检测模块的适配目标 |
 | [LiveBench](https://github.com/LiveBench/new-livebench) | 权威客观评测基准榜单数据源 |
 | [STranslate](https://github.com/STranslate/STranslate) | 划词翻译弹窗交互形态与设计借鉴 |
 | [CopyTranslator](https://github.com/CopyTranslator/CopyTranslator) | 剪贴板监听翻译设计模式借鉴 |
+| [NaHSIT/Antigravity-Usage](https://github.com/NaHSIT/Antigravity-Usage) | Antigravity 配额查询方法参照（见 `rust_backend/src/antigravity_switcher.rs`） |
+| [change-42-yhmm/quota-float](https://github.com/change-42-yhmm/quota-float) | Codex/Claude 额度查询协议参照（wham/usage、oauth/usage 端点与凭据解析，见 `rust_backend/src/quota.rs`） |
 
-完整 Python 依赖版本锁定详见 [requirements.txt](requirements.txt)。
+完整依赖版本见 `native_desktop/Cargo.lock` 与 `rust_backend/Cargo.lock`。
+
+[![Made with Slint](https://raw.githubusercontent.com/slint-ui/slint/master/logo/MadeWithSlint-logo-whitebg.png)](https://slint.dev)
 
 ---
 

@@ -226,6 +226,7 @@ body.light #pgDash .zp-custom-pop { box-shadow: 0 14px 40px rgba(22, 28, 52, .16
   font-size: 11.5px;
   color: var(--zp-ink-2);
 }
+#pgDash .zp-custom-row + .zp-custom-row { margin-top: 6px; }
 #pgDash .zp-custom-row input[type="datetime-local"] {
   flex: 1;
   min-width: 0;

@@ -1,0 +1,877 @@
+import { ScrollView, LineEdit } from "std-widgets.slint";
+import { Theme, ThemeChip } from "theme.slint";
+import { SettingsNavigation } from "tools_views.slint";
+
+component ThemeSwatchCard inherits Rectangle {
+    in property <ThemeChip> chip;
+    in property <bool> selected;
+    callback clicked;
+    accessible-role: button;
+    accessible-label: "主题 " + root.chip.name;
+    accessible-checkable: true;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    horizontal-stretch: 1; min-width: 0px; height: 76px;
+    border-radius: 12px;
+    background: root.selected ? Theme.acc-soft : (sw-tap.has-hover ? Theme.s3 : Theme.s2);
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.acc : Theme.hair;
+    VerticalLayout {
+        padding: 7px; spacing: 6px;
+        Rectangle {
+            height: 42px; border-radius: 7px; background: root.chip.surface;
+            border-width: 1px; border-color: Theme.hair; clip: true;
+            HorizontalLayout {
+                padding: 4px; spacing: 4px;
+                Rectangle { width: 16px; border-radius: 4px; background: root.chip.accent; opacity: 0.25; }
+                Rectangle {
+                    horizontal-stretch: 1; border-radius: 4px; background: root.chip.surface;
+                    border-width: 1px; border-color: Theme.hair;
+                    HorizontalLayout {
+                        padding: 6px; spacing: 4px; alignment: start;
+                        VerticalLayout { alignment: center; Rectangle { width: 28px; height: 5px; border-radius: 2.5px; background: root.chip.accent; } }
+                        VerticalLayout { alignment: center; Rectangle { width: 18px; height: 4px; border-radius: 2px; background: Theme.tx2; opacity: 0.35; } }
+                    }
+                }
+            }
+        }
+        HorizontalLayout {
+            spacing: 4px;
+            Text { text: root.chip.name; font-size: 11px; font-weight: root.selected ? 700 : 600; color: Theme.tx; horizontal-stretch: 1; overflow: elide; vertical-alignment: center; }
+            VerticalLayout { alignment: center; Rectangle { width: 7px; height: 7px; border-radius: 3.5px; background: root.chip.accent; } }
+        }
+    }
+    sw-tap := TouchArea { mouse-cursor: pointer; clicked => { root.clicked(); } }
+}
+
+export struct SettingsHotkeyRow { key: string, title: string, desc: string, reg-status: string, combo: string, editable: bool }
+export struct SettingsModuleItem { id: string, name: string, state: string, installed: bool, core: bool }
+export struct SettingsModuleGroup { key: string, label: string, count: int, items: [SettingsModuleItem] }
+export struct SettingsServiceItem { name: string, detail: string, state: string, level: int }
+
+component SettingButton inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> checkable;
+    in-out property <bool> checked;
+    in property <string> preview-font;
+    callback clicked;
+    function press() { if root.enabled { if root.checkable { root.checked = !root.checked; } root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: label.preferred-width + 24px; preferred-width: self.min-width;
+    height: 32px; vertical-stretch: 0; horizontal-stretch: 0;
+    border-radius: 8px; border-width: 1px;
+    border-color: keys.has-focus || root.checked ? Theme.acc : Theme.hair;
+    background: root.checked ? Theme.acc-soft : root.enabled && touch.has-hover ? Theme.s3 : Theme.s2;
+    opacity: root.enabled ? 1 : 0.5;
+    label := Text {
+        text: root.text;
+        color: root.checked ? Theme.acc-tx : Theme.tx;
+        font-size: 13px;
+        font-family: root.preview-font == "" ? Theme.font : root.preview-font;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" { root.press(); return accept; }
+            return reject;
+        }
+    }
+    touch := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.press(); } }
+}
+
+component SettingPill inherits Rectangle {
+    in property <string> text;
+    in property <int> level: 0; // 1 = ok, -1 = accent/warn, 0 = neutral
+    height: 22px;
+    min-width: lbl.preferred-width + 16px;
+    preferred-width: self.min-width;
+    horizontal-stretch: 0;
+    border-radius: 11px;
+    border-width: root.level == -1 ? 1px : 0px;
+    border-color: Theme.acc;
+    background: root.level == 1 ? Theme.s3 : root.level == -1 ? Theme.acc-soft : Theme.s2;
+    lbl := Text {
+        text: root.text;
+        font-size: 11px;
+        font-weight: 600;
+        color: root.level == 1 ? Theme.ok : root.level == -1 ? Theme.acc-tx : Theme.tx2;
+        width: parent.width; height: parent.height;
+        horizontal-alignment: center; vertical-alignment: center;
+    }
+}
+
+component SettingBanner inherits Rectangle {
+    in property <string> text;
+    in property <bool> warn: false;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: root.warn ? Theme.acc : Theme.hair;
+    background: root.warn ? Theme.acc-soft : Theme.s2;
+    HorizontalLayout {
+        padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px;
+        Text {
+            text: root.text;
+            color: root.warn ? Theme.acc-tx : Theme.tx2;
+            font-size: 12px;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+}
+
+component SettingSlider inherits Rectangle {
+    in property <string> label;
+    in property <float> minimum: 0;
+    in property <float> maximum: 100;
+    in property <float> step: 1;
+    in property <float> btn-step: 1;
+    in property <float> value: 0;
+    in property <bool> known: true;
+    in property <bool> percent-scale: false;
+    in property <string> unit: "";
+    in property <bool> enabled: true;
+    callback committed(float);
+
+    private property <float> scale: root.percent-scale ? 100 : 1;
+    private property <bool> dragging: false;
+    private property <float> draft: 0;
+    private property <float> shown: root.dragging ? root.draft : root.value;
+    private property <float> ratio: root.maximum > root.minimum
+        ? min(1.0, max(0.0, (root.shown - root.minimum) / (root.maximum - root.minimum)))
+        : 0.0;
+    private property <string> value-text: !root.known ? "暂无数据"
+        : root.percent-scale ? "" + Math.round(root.shown * 100.0) + "%"
+        : "" + Math.round(root.shown) + root.unit;
+
+    function snap(v: float) -> float {
+        return min(root.maximum, max(root.minimum,
+            root.minimum + Math.round((v - root.minimum) / root.step) * root.step));
+    }
+    function update-from-x(x: length, w: length) {
+        if w > 0px {
+            root.draft = root.snap(root.minimum + min(1.0, max(0.0, x / w)) * (root.maximum - root.minimum));
+        }
+    }
+    function step-by(delta: float) {
+        if root.enabled && root.known {
+            root.committed(root.snap(root.value + delta));
+        }
+    }
+
+    height: 36px;
+    HorizontalLayout {
+        spacing: 8px;
+        Text {
+            text: root.label;
+            width: 88px;
+            color: Theme.tx;
+            font-size: 13px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle {
+            width: 30px; height: 32px; border-radius: 8px;
+            border-width: 1px;
+            border-color: min-keys.has-focus ? Theme.acc : Theme.hair;
+            background: (root.enabled && root.known && root.value > root.minimum) && min-tap.has-hover ? Theme.s3 : Theme.s2;
+            opacity: (root.enabled && root.known && root.value > root.minimum) ? 1 : 0.5;
+            accessible-role: button;
+            accessible-label: "减少 " + root.label;
+            accessible-enabled: root.enabled && root.known && root.value > root.minimum;
+            accessible-action-default => { root.step-by(-root.btn-step); }
+            Path {
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                width: 12px; height: 12px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
+                stroke: Theme.tx; stroke-width: 1.8px; stroke-line-cap: round;
+                commands: "M 2 6 L 10 6";
+            }
+            min-keys := FocusScope {
+                enabled: root.enabled && root.known && root.value > root.minimum;
+                key-pressed(event) => {
+                    if event.text == " " || event.text == "\n" { root.step-by(-root.btn-step); return accept; }
+                    return reject;
+                }
+            }
+            min-tap := TouchArea {
+                enabled: root.enabled && root.known && root.value > root.minimum;
+                mouse-cursor: pointer;
+                clicked => { root.step-by(-root.btn-step); }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 110px;
+            height: 32px;
+            accessible-role: slider;
+            accessible-label: root.label;
+            // A plain number: with a unit in it the system no longer treats this as a slider.
+            accessible-value: root.known ? "" + Math.round(root.shown * root.scale) : root.value-text;
+            accessible-value-minimum: root.minimum * root.scale;
+            accessible-value-maximum: root.maximum * root.scale;
+            accessible-value-step: root.step * root.scale;
+            accessible-action-set-value(v) => { if root.enabled && root.known && v.is-float() { root.committed(root.snap(v.to-float() / root.scale)); } }
+            accessible-enabled: root.enabled && root.known;
+            accessible-action-increment => { root.step-by(root.btn-step); }
+            accessible-action-decrement => { root.step-by(-root.btn-step); }
+            accessible-action-default => { root.step-by(root.btn-step); }
+            opacity: root.enabled && root.known ? 1 : 0.5;
+            Rectangle {
+                x: 7px;
+                y: (parent.height - self.height) / 2;
+                width: max(0px, parent.width - 14px);
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.s3;
+                Rectangle {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width * root.ratio;
+                    height: parent.height;
+                    border-radius: 3px;
+                    background: Theme.acc;
+                }
+            }
+            if root.known: Rectangle {
+                x: (parent.width - self.width) * root.ratio;
+                y: (parent.height - self.height) / 2;
+                width: 14px;
+                height: 14px;
+                border-radius: 7px;
+                border-width: 2px;
+                border-color: Theme.acc;
+                background: Theme.s1;
+            }
+            touch := TouchArea {
+                enabled: root.enabled && root.known;
+                mouse-cursor: pointer;
+                moved => {
+                    if self.pressed && root.dragging {
+                        root.update-from-x(self.mouse-x - 7px, self.width - 14px);
+                    }
+                }
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                        root.draft = root.value;
+                        root.dragging = true;
+                        root.update-from-x(self.mouse-x - 7px, self.width - 14px);
+                    } else if event.kind == PointerEventKind.up && event.button == PointerEventButton.left {
+                        if root.dragging {
+                            root.update-from-x(self.mouse-x - 7px, self.width - 14px);
+                            root.dragging = false;
+                            root.committed(root.draft);
+                        }
+                    } else if event.kind == PointerEventKind.cancel {
+                        root.dragging = false;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            width: 30px; height: 32px; border-radius: 8px;
+            border-width: 1px;
+            border-color: add-keys.has-focus ? Theme.acc : Theme.hair;
+            background: (root.enabled && root.known && root.value < root.maximum) && add-tap.has-hover ? Theme.s3 : Theme.s2;
+            opacity: (root.enabled && root.known && root.value < root.maximum) ? 1 : 0.5;
+            accessible-role: button;
+            accessible-label: "增加 " + root.label;
+            accessible-enabled: root.enabled && root.known && root.value < root.maximum;
+            accessible-action-default => { root.step-by(root.btn-step); }
+            Path {
+                x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+                width: 12px; height: 12px; viewbox-x: 0; viewbox-y: 0; viewbox-width: 12; viewbox-height: 12;
+                stroke: Theme.tx; stroke-width: 1.8px; stroke-line-cap: round;
+                commands: "M 6 2 L 6 10 M 2 6 L 10 6";
+            }
+            add-keys := FocusScope {
+                enabled: root.enabled && root.known && root.value < root.maximum;
+                key-pressed(event) => {
+                    if event.text == " " || event.text == "\n" { root.step-by(root.btn-step); return accept; }
+                    return reject;
+                }
+            }
+            add-tap := TouchArea {
+                enabled: root.enabled && root.known && root.value < root.maximum;
+                mouse-cursor: pointer;
+                clicked => { root.step-by(root.btn-step); }
+            }
+        }
+        Text {
+            text: root.value-text;
+            width: 64px;
+            color: root.known ? Theme.acc-tx : Theme.tx2;
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component InfoTile inherits Rectangle {
+    in property <string> label;
+    in property <string> value;
+    horizontal-stretch: 1;
+    min-width: 0px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.hair;
+    background: Theme.s2;
+    VerticalLayout {
+        padding: 10px; spacing: 4px;
+        Text { text: root.label; font-size: 11px; color: Theme.tx2; overflow: elide; }
+        Text { text: root.value; font-size: 14px; font-weight: 700; color: Theme.tx; overflow: elide; }
+    }
+}
+
+export component SettingsView inherits VerticalLayout {
+    in-out property <int> choice: 0;
+    in property <bool> busy: false;
+
+    // Appearance tab (choice == 0)
+    in property <string> appr-font;
+    in property <string> appr-scale;
+    in property <bool> font-editable: false;
+    in property <bool> scale-editable: false;
+    in property <bool> card-opacity-known: false;
+    in property <bool> card-opacity-editable: false;
+    in property <float> card-opacity: 100;
+    in property <string> card-opacity-str;
+    in property <bool> card-blur-known: false;
+    in property <bool> card-blur-editable: false;
+    in property <float> card-blur: 0;
+    in property <string> card-blur-str;
+    in property <bool> appr-saving: false;
+    in property <bool> appr-editable: false;
+    in property <string> appr-notice;
+    in property <string> bg-state: "不可用";
+    in property <string> bg-opacity: "暂无数据";
+    in property <string> bg-brightness: "暂无数据";
+    in property <string> bg-zoom: "暂无数据";
+
+    // Hotkeys tab (choice == 1)
+    in property <[SettingsHotkeyRow]> hotkey-rows;
+    in property <string> hotkey-error;
+
+    // Modules tab (choice == 2)
+    in-out property <string> module-query;
+    in property <[SettingsModuleGroup]> module-groups;
+    in property <int> module-total: 0;
+    in property <int> module-shown: 0;
+
+    // Quota credential paths tab (choice == 3)
+    in-out property <string> quota-codex;
+    in-out property <string> quota-claude;
+    in property <string> quota-found-codex;
+    in property <string> quota-found-claude;
+    in property <bool> quota-ready: false;
+    in property <bool> quota-saving: false;
+    in property <string> quota-status;
+
+    // Popup scale & status tab (choice == 4)
+    in property <bool> popup-ready: false;
+    in property <bool> popup-saving: false;
+    in property <float> popup-scale: 1;
+    in property <string> popup-status;
+    in property <string> app-version: "暂无数据";
+    in property <string> toolbox-status;
+    in property <[SettingsServiceItem]> service-items;
+    in property <string> health-summary: "暂无数据";
+    in property <int> health-summary-level: 0;
+    in property <string> health-status;
+    in property <[SettingsServiceItem]> source-items;
+
+    callback select-tab(int);
+    callback pick-theme(string);
+    callback set-density(float);
+    callback save-appearance(string, string, string);
+    callback save-hotkey(string, string, string);
+    callback filter-modules();
+    callback save-quota-config(string, string, bool);
+    callback save-popup-scale(float);
+
+    private property <bool> stacked-nav: root.width >= 780px;
+    private property <bool> nav-ready: !root.busy && !root.appr-saving && !root.quota-saving && !root.popup-saving;
+
+    spacing: 12px;
+    vertical-stretch: 1;
+
+    if !root.stacked-nav: SettingsNavigation {
+        choice: root.choice;
+        enabled: root.nav-ready;
+        select-tab(idx) => { root.select-tab(idx); }
+    }
+    HorizontalLayout {
+        spacing: 16px;
+        vertical-stretch: 1;
+        if root.stacked-nav: SettingsNavigation {
+            width: 168px;
+            stacked: true;
+            choice: root.choice;
+            enabled: root.nav-ready;
+            select-tab(idx) => { root.select-tab(idx); }
+        }
+        ScrollView {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            VerticalLayout {
+                alignment: start;
+                spacing: 12px;
+                padding-right: 8px;
+
+                // ============ Tab 0: 外观 ============
+                if root.choice == 0: Rectangle {
+                    background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                    VerticalLayout {
+                        padding: 16px; spacing: 10px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text { text: "外观"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                            Text { text: "点击即应用，与网页版共用"; font-size: 12px; color: Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            if !root.appr-editable: SettingPill { text: "只读"; level: 0; }
+                        }
+                        HorizontalLayout {
+                            spacing: 9px;
+                            for idx in [0, 1, 2, 3]: ThemeSwatchCard {
+                                chip: Theme.chips[idx];
+                                selected: Theme.key == Theme.chips[idx].key;
+                                clicked => { root.pick-theme(Theme.chips[idx].key); }
+                            }
+                        }
+                        if Theme.chips.length > 4: HorizontalLayout {
+                            spacing: 9px;
+                            for idx in [4, 5, 6, 7]: ThemeSwatchCard {
+                                chip: Theme.chips[idx];
+                                selected: Theme.key == Theme.chips[idx].key;
+                                clicked => { root.pick-theme(Theme.chips[idx].key); }
+                            }
+                        }
+                        if root.appr-notice != "": SettingBanner { text: root.appr-notice; warn: true; }
+                    }
+                }
+
+            if root.choice == 0: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 10px;
+                    Text { text: "字体、字号与布局密度"; font-size: 16px; font-weight: 700; color: Theme.tx; }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text { text: "字体"; width: 64px; color: Theme.tx2; font-size: 13px; vertical-alignment: center; }
+                        SettingButton {
+                            text: "默认"; preview-font: "Microsoft YaHei UI";
+                            checked: root.appr-font == "default";
+                            enabled: root.font-editable && !root.busy && !root.appr-saving;
+                            clicked => { if root.appr-font != "default" { root.save-appearance("fontFamily", root.appr-font, "default"); } }
+                        }
+                        SettingButton {
+                            text: "微软雅黑"; preview-font: "Microsoft YaHei";
+                            checked: root.appr-font == "yahei";
+                            enabled: root.font-editable && !root.busy && !root.appr-saving;
+                            clicked => { if root.appr-font != "yahei" { root.save-appearance("fontFamily", root.appr-font, "yahei"); } }
+                        }
+                        SettingButton {
+                            text: "宋体"; preview-font: "SimSun";
+                            checked: root.appr-font == "simsun";
+                            enabled: root.font-editable && !root.busy && !root.appr-saving;
+                            clicked => { if root.appr-font != "simsun" { root.save-appearance("fontFamily", root.appr-font, "simsun"); } }
+                        }
+                        SettingButton {
+                            text: "楷体"; preview-font: "KaiTi";
+                            checked: root.appr-font == "kaiti";
+                            enabled: root.font-editable && !root.busy && !root.appr-saving;
+                            clicked => { if root.appr-font != "kaiti" { root.save-appearance("fontFamily", root.appr-font, "kaiti"); } }
+                        }
+                        if root.appr-font == "": Text { text: "暂无数据"; font-size: 12px; color: Theme.tx2; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text { text: "字号"; width: 64px; color: Theme.tx2; font-size: 13px; vertical-alignment: center; }
+                        VerticalLayout {
+                            spacing: 6px;
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                SettingButton {
+                                    text: "极小 85%";
+                                    checked: root.appr-scale == "0.85";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "0.85" { root.save-appearance("fontScale", root.appr-scale, "0.85"); } }
+                                }
+                                SettingButton {
+                                    text: "紧凑 100%";
+                                    checked: root.appr-scale == "1" || root.appr-scale == "0.9";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "1" { root.save-appearance("fontScale", root.appr-scale, "1"); } }
+                                }
+                                SettingButton {
+                                    text: "偏小 110%";
+                                    checked: root.appr-scale == "1.1";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "1.1" { root.save-appearance("fontScale", root.appr-scale, "1.1"); } }
+                                }
+                                SettingButton {
+                                    text: "默认 125%";
+                                    checked: root.appr-scale == "1.25";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "1.25" { root.save-appearance("fontScale", root.appr-scale, "1.25"); } }
+                                }
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                alignment: start;
+                                SettingButton {
+                                    text: "大 140%";
+                                    checked: root.appr-scale == "1.4";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "1.4" { root.save-appearance("fontScale", root.appr-scale, "1.4"); } }
+                                }
+                                SettingButton {
+                                    text: "特大 155%";
+                                    checked: root.appr-scale == "1.55";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "1.55" { root.save-appearance("fontScale", root.appr-scale, "1.55"); } }
+                                }
+                                SettingButton {
+                                    text: "超大 175%";
+                                    checked: root.appr-scale == "1.75";
+                                    enabled: root.scale-editable && !root.busy && !root.appr-saving;
+                                    clicked => { if root.appr-scale != "1.75" { root.save-appearance("fontScale", root.appr-scale, "1.75"); } }
+                                }
+                            }
+                        }
+                        if root.appr-scale == "": Text { text: "暂无数据"; font-size: 12px; color: Theme.tx2; vertical-alignment: center; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        alignment: start;
+                        Text { text: "布局密度"; width: 64px; color: Theme.tx2; font-size: 13px; vertical-alignment: center; }
+                        SettingButton { text: "紧凑"; checked: Theme.density < 0.9; clicked => { root.set-density(0.82); } }
+                        SettingButton { text: "舒展"; checked: Theme.density > 0.9 && Theme.density < 1.1; clicked => { root.set-density(1); } }
+                        SettingButton { text: "展廊"; checked: Theme.density > 1.1; clicked => { root.set-density(1.18); } }
+                        Text { text: "仅本机原生窗口"; font-size: 11px; color: Theme.tx2; vertical-alignment: center; }
+                    }
+                }
+            }
+
+            if root.choice == 0: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "卡片质感"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        Text { text: root.appr-saving ? "保存中…" : "松手后保存一次，与网页版共用"; font-size: 12px; color: root.appr-saving ? Theme.acc-tx : Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    }
+                    SettingSlider {
+                        label: "卡片透明度";
+                        minimum: 0; maximum: 100; step: 1; btn-step: 5; unit: "%";
+                        value: root.card-opacity;
+                        known: root.card-opacity-known;
+                        enabled: root.card-opacity-editable && !root.busy && !root.appr-saving;
+                        committed(val) => {
+                            if "" + Math.round(val) != root.card-opacity-str {
+                                root.save-appearance("cardOpacity", root.card-opacity-str, "" + Math.round(val));
+                            }
+                        }
+                    }
+                    SettingSlider {
+                        label: "卡片模糊";
+                        minimum: 0; maximum: 24; step: 1; btn-step: 1; unit: "px";
+                        value: root.card-blur;
+                        known: root.card-blur-known;
+                        enabled: root.card-blur-editable && !root.busy && !root.appr-saving;
+                        committed(val) => {
+                            if "" + Math.round(val) != root.card-blur-str {
+                                root.save-appearance("cardBlur", root.card-blur-str, "" + Math.round(val));
+                            }
+                        }
+                    }
+                    Text {
+                        text: "只保存你改动的这一项；如果别处刚改过，会重新读取并提示。";
+                        font-size: 11px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.choice == 0: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "背景图"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        SettingPill { text: "只读"; level: 0; }
+                        Text { text: "请在网页版修改背景图与取景"; font-size: 12px; color: Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        InfoTile { label: "当前背景图"; value: root.bg-state; }
+                        InfoTile { label: "不透明度"; value: root.bg-opacity; }
+                        InfoTile { label: "亮度"; value: root.bg-brightness; }
+                        InfoTile { label: "缩放"; value: root.bg-zoom; }
+                    }
+                }
+            }
+
+            // ============ Tab 1: 快捷键 ============
+            if root.choice == 1: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 6px;
+                    Text { text: "快捷键与注册状态"; font-size: 18px; font-weight: 700; color: Theme.tx; }
+                    Text {
+                        text: "托盘后台负责注册系统热键，原生窗口不抢占。格式示例：ctrl+shift+q（须含修饰键）；未注册也可能是功能未启用或被其他程序占用。";
+                        font-size: 12px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                    if root.hotkey-error != "": SettingBanner { text: root.hotkey-error; warn: true; }
+                }
+            }
+
+            if root.choice == 1 && root.hotkey-rows.length == 0: SettingBanner {
+                text: root.busy ? "正在读取热键配置…" : "暂无可显示的快捷键配置";
+            }
+
+            if root.choice == 1: VerticalLayout {
+                spacing: 7px;
+                for item in root.hotkey-rows: Rectangle {
+                    min-height: 62px; border-radius: 9px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                    HorizontalLayout {
+                        padding-left: 14px; padding-right: 14px; padding-top: 10px; padding-bottom: 10px; spacing: 10px;
+                        VerticalLayout {
+                            horizontal-stretch: 1; spacing: 3px; alignment: center;
+                            Text { text: item.title; font-size: 14px; font-weight: 700; color: Theme.tx; overflow: elide; }
+                            if item.desc != "": Text { text: item.desc; font-size: 11px; color: Theme.tx2; overflow: elide; }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            SettingPill {
+                                text: item.reg-status;
+                                level: item.reg-status == "已注册" ? 1 : item.reg-status == "未注册" ? -1 : 0;
+                            }
+                        }
+                        if !item.editable: VerticalLayout {
+                            alignment: center;
+                            Text { text: item.combo; font-size: 13px; color: Theme.acc-tx; max-width: 180px; overflow: elide; }
+                        }
+                        if item.editable: HorizontalLayout {
+                            spacing: 8px;
+                            horizontal-stretch: 0;
+                            alignment: center;
+                            edit-hotkey := LineEdit { text: item.combo; enabled: !root.busy; width: 150px; }
+                            VerticalLayout {
+                                alignment: center;
+                                SettingButton {
+                                    text: "保存";
+                                    width: 62px;
+                                    enabled: !root.busy && edit-hotkey.text != item.combo;
+                                    clicked => { root.save-hotkey(item.key, item.combo, edit-hotkey.text); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ Tab 2: 模块状态 ============
+            if root.choice == 2: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "功能模块"; font-size: 18px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        SettingPill { text: "只读"; level: 0; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: "显示 " + root.module-shown + " / " + root.module-total; font-size: 12px; color: Theme.tx2; vertical-alignment: center; }
+                    }
+                    Text {
+                        text: "按分组查看各模块的安装状态。";
+                        font-size: 12px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                    LineEdit {
+                        placeholder-text: "搜索模块名、ID、分组或状态…";
+                        text <=> root.module-query;
+                        edited => { root.filter-modules(); }
+                    }
+                }
+            }
+
+            if root.choice == 2 && root.module-groups.length == 0: SettingBanner {
+                text: root.busy ? "正在读取模块状态…" : root.module-total == 0 ? "暂无模块数据" : "没有匹配的模块";
+            }
+
+            if root.choice == 2: VerticalLayout {
+                spacing: 8px;
+                for grp in root.module-groups: Rectangle {
+                    background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                    VerticalLayout {
+                        padding: 14px; spacing: 6px;
+                        HorizontalLayout {
+                            spacing: 6px;
+                            Text { text: grp.label; font-size: 13.5px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                            Text { text: grp.count + " 项"; font-size: 11px; color: Theme.tx2; vertical-alignment: center; }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        for item in grp.items: Rectangle {
+                            height: 42px; border-radius: 9px; background: Theme.s2;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle { width: 8px; height: 8px; border-radius: 4px; background: item.installed ? Theme.ok : Theme.hair; }
+                                }
+                                Text { text: item.name; font-size: 13px; font-weight: 600; color: Theme.tx; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                                if item.id != "": Text { text: item.id; font-size: 11px; color: Theme.tx2; vertical-alignment: center; max-width: 165px; overflow: elide; }
+                                VerticalLayout {
+                                    alignment: center;
+                                    SettingPill { text: item.state; level: item.installed ? 1 : 0; }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ============ Tab 3: 额度路径 ============
+            if root.choice == 3: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 16px; spacing: 12px;
+                    Text { text: "额度监控 · 客户端凭据路径"; font-size: 18px; font-weight: 700; color: Theme.tx; }
+                    Text {
+                        text: "默认自动探测本机 Codex / Claude 客户端凭据；位置非标准时可填写自定义路径（留空恢复自动探测）。此处仅保存路径字符串，不读取也不显示凭据内容。";
+                        font-size: 12px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                    if root.quota-status != "": SettingBanner { text: root.quota-status; warn: !root.quota-ready; }
+                    VerticalLayout {
+                        spacing: 5px;
+                        Text { text: "Codex 凭据路径"; font-size: 13px; font-weight: 600; color: Theme.tx; }
+                        LineEdit {
+                            text <=> root.quota-codex;
+                            enabled: root.quota-ready && !root.quota-saving && !root.busy;
+                            placeholder-text: "留空自动探测 ~/.codex/auth.json（支持 CODEX_HOME）";
+                        }
+                        Text { text: root.quota-found-codex != "" ? "已自动识别：" + root.quota-found-codex : "未自动识别到登录文件。可填写 .codex 目录或其中的 auth.json 文件路径。"; font-size: 11px; color: Theme.tx2; wrap: word-wrap; }
+                    }
+                    VerticalLayout {
+                        spacing: 5px;
+                        Text { text: "Claude 凭据路径"; font-size: 13px; font-weight: 600; color: Theme.tx; }
+                        LineEdit {
+                            text <=> root.quota-claude;
+                            enabled: root.quota-ready && !root.quota-saving && !root.busy;
+                            placeholder-text: "留空自动探测 ~/.claude/.credentials.json 或 Claude Desktop 缓存";
+                        }
+                        Text { text: root.quota-found-claude != "" ? "已自动识别：" + root.quota-found-claude : "未自动识别到登录文件。可填写 .credentials.json 文件路径，或 Claude Desktop 数据目录。"; font-size: 11px; color: Theme.tx2; wrap: word-wrap; }
+                    }
+                    Text {
+                        text: "Antigravity 自动读取本机语言服务器或 Windows 凭据管理器，无需配置路径。";
+                        font-size: 11px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SettingButton {
+                            text: "清空（自动探测）";
+                            enabled: root.quota-ready && !root.quota-saving && !root.busy;
+                            clicked => { root.save-quota-config("", "", true); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        SettingButton {
+                            text: root.quota-saving ? "保存中…" : "保存";
+                            enabled: root.quota-ready && !root.quota-saving && !root.busy;
+                            clicked => { root.save-quota-config(root.quota-codex, root.quota-claude, false); }
+                        }
+                    }
+                }
+            }
+
+            // ============ Tab 4: 浮窗与状态 ============
+            if root.choice == 4: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "翻译浮窗大小"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        Text { text: root.popup-saving ? "保存中…" : "松手后保存"; font-size: 12px; color: root.popup-saving ? Theme.acc-tx : Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    }
+                    SettingSlider {
+                        label: "缩放比例";
+                        minimum: 0.7; maximum: 1.8; step: 0.05; btn-step: 0.05;
+                        percent-scale: true;
+                        value: root.popup-scale;
+                        known: root.popup-ready;
+                        enabled: root.popup-ready && !root.popup-saving && !root.busy;
+                        committed(val) => { root.save-popup-scale(val); }
+                    }
+                    if root.popup-status != "": SettingBanner { text: root.popup-status; warn: !root.popup-ready; }
+                }
+            }
+
+            if root.choice == 4: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "版本与本机服务状态"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        SettingPill { text: "只读"; level: 0; }
+                        Rectangle { horizontal-stretch: 1; }
+                        Text { text: "当前版本 " + root.app-version; font-size: 13px; font-weight: 600; color: Theme.acc-tx; vertical-alignment: center; }
+                    }
+                    if root.toolbox-status != "": SettingBanner { text: root.toolbox-status; warn: root.service-items.length == 0; }
+                    for svc in root.service-items: Rectangle {
+                        min-height: 40px; border-radius: 7px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 10px;
+                            Text { text: svc.name; width: 112px; font-size: 13px; font-weight: 600; color: Theme.tx; vertical-alignment: center; overflow: elide; }
+                            Text { text: svc.detail; font-size: 12px; color: Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout { alignment: center; SettingPill { text: svc.state; level: svc.level; } }
+                        }
+                    }
+                    Text {
+                        text: "检查更新、启停服务、开机自启等会联网或修改系统的操作未在原生端提供。";
+                        font-size: 11px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                }
+            }
+
+            if root.choice == 4: Rectangle {
+                background: Theme.s1; border-radius: 12px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 15px; spacing: 8px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "统计数据源健康"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        SettingPill { text: "只读"; level: 0; }
+                        Rectangle { horizontal-stretch: 1; }
+                        SettingPill { text: root.health-summary; level: root.health-summary-level; }
+                    }
+                    if root.health-status != "": SettingBanner { text: root.health-status; warn: root.source-items.length == 0; }
+                    for src in root.source-items: Rectangle {
+                        min-height: 40px; border-radius: 7px; background: Theme.s2;
+                        HorizontalLayout {
+                            padding-left: 12px; padding-right: 12px; spacing: 10px;
+                            Text { text: src.name; width: 170px; font-size: 13px; font-weight: 600; color: Theme.tx; vertical-alignment: center; overflow: elide; }
+                            Text { text: src.detail; font-size: 12px; color: Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                            VerticalLayout { alignment: center; SettingPill { text: src.state; level: src.level; } }
+                        }
+                    }
+                }
+            }
+        }
+        }
+    }
+}

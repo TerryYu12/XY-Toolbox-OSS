@@ -222,7 +222,7 @@ body.amber .topbar .logo { color: #241a0c; }
 .content { flex: 1; min-width: 0; overflow-y: auto; scrollbar-gutter: stable; }
 .page { display: none; max-width: 1060px; margin: 0 auto; padding: 26px 32px 48px; }
 .page.on { display: block; }
-.page-head { display: flex; align-items: flex-start; gap: 14px; margin-bottom: 22px; }
+.page-head { display: flex; align-items: center; gap: 14px; margin-bottom: 22px; }
 .page-head .ph-ico {
   width: 42px; height: 42px; border-radius: 12px; flex: none;
   background: var(--acc-soft); color: var(--acc); font-size: 21px;
@@ -233,7 +233,6 @@ body.amber .topbar .logo { color: #241a0c; }
   letter-spacing: -0.2px;
 }
 .page-head h2 { font-size: 19px; font-weight: 600; letter-spacing: .2px; }
-.page-head .ph-desc { margin-top: 4px; font-size: 13px; color: var(--tx2); line-height: 1.6; }
 .page-head .ph-acts { margin-left: auto; display: flex; gap: 9px; align-items: center; flex: none; }
 
 /* ---------- 通用组件 ---------- */
@@ -2425,7 +2424,6 @@ body.theme-warp #pgDash .zp-custom-apply { color: var(--bg); }
 #a6BatchMinPayout, #a6BatchFixedIn, #a6BatchFixedOut { min-width:145px; }
 @media (max-width:719px) { .a6-usage-row { grid-template-columns:1fr 1fr; gap:5px; } .a6-usage-row > * { white-space:normal; overflow-wrap:anywhere; } }
 #pgA6Monitor .page-head { margin-bottom:10px; }
-#pgA6Monitor .ph-desc { line-height:1.4; }
 #pgA6Monitor .a6-toolbar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:8px 0 10px; }
 #pgA6Monitor .a6-toolbar form { max-width:100%; }
 #a6Form { display:flex; align-items:center; gap:6px; margin:0; }
@@ -2833,7 +2831,7 @@ button.cn-chip, .cn-btn { -webkit-user-select: none; user-select: none; }
   gap: 6px;
   font-family: var(--font-mono);
   font-size: 11.5px;
-  background: var(--bg-tile);
+  background: var(--s2);
   padding: 4px 8px;
   border-radius: 4px;
   color: var(--tx2);

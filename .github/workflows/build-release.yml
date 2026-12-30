@@ -29,6 +29,7 @@ permissions:
 
 env:
   PYTHONIOENCODING: utf-8
+  CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
   build:
@@ -41,39 +42,20 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up Python 3.11
-        uses: actions/setup-python@v5
+      - name: Set up Rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustc --version
+
+      - name: Cache cargo registry and build output
+        uses: actions/cache@v4
         with:
-          python-version: '3.11'
-          cache: 'pip'
-
-      - name: Install dependencies
-        shell: pwsh
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements.txt
-
-      - name: Verify build environment & critical dependencies
-        shell: pwsh
-        run: |
-          $pyCmd = (Get-Command python).Source
-          $pyDir = Split-Path -Parent $pyCmd
-          Write-Host "Python executable: $pyCmd"
-          Write-Host "Python base directory: $pyDir"
-
-          if (Test-Path "$pyDir\tcl\tcl8.6") {
-            $env:TCL_LIBRARY = "$pyDir\tcl\tcl8.6"
-            $env:TK_LIBRARY = "$pyDir\tcl\tk8.6"
-            Write-Output "TCL_LIBRARY=$pyDir\tcl\tcl8.6" >> $env:GITHUB_ENV
-            Write-Output "TK_LIBRARY=$pyDir\tcl\tk8.6" >> $env:GITHUB_ENV
-            Write-Host "Configured TCL_LIBRARY & TK_LIBRARY"
-          }
-
-          python -c "import tkinter; print('tkinter: OK')"
-          python -c "import webview; print('pywebview: OK')"
-          python -c "import winrt.windows.media.ocr; print('winrt OCR: OK')"
-          python -c "import send2trash; print('send2trash: OK')"
-          python -c "import zstandard; print('zstandard: OK')"
+          path: |
+            ~/.cargo/registry
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust_backend/Cargo.lock', 'native_desktop/Cargo.lock') }}
 
       - name: Read version
         id: get_version
@@ -83,32 +65,27 @@ jobs:
           Write-Output "APP_VERSION=$ver" >> $env:GITHUB_ENV
           Write-Host "Detected APP_VERSION: $ver"
 
-      - name: Build optional Rust native accelerator (_xy_native)
+      - name: Test backend
         shell: pwsh
-        run: |
-          if (Test-Path "tools\build_native.py") {
-            python tools\build_native.py
-          }
+        working-directory: rust_backend
+        run: cargo test --locked
 
-      - name: Build executable with PyInstaller
+      - name: Build desktop program
         shell: pwsh
-        run: |
-          python -m PyInstaller --clean --noconfirm XiaoyuToolbox-OSS.spec
+        working-directory: native_desktop
+        run: cargo build --release --locked
 
       - name: Validate built executable
         shell: pwsh
         run: |
-          if (-not (Test-Path "dist\XiaoyuToolbox-OSS.exe")) {
-            Write-Error "dist\XiaoyuToolbox-OSS.exe 未生成！"
-            exit 1
-          }
-          $item = Get-Item "dist\XiaoyuToolbox-OSS.exe"
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item target\release\xiaoyu-native-preview.exe dist\XiaoyuToolbox-OSS.exe
+          $item = Get-Item dist\XiaoyuToolbox-OSS.exe
           $sizeMB = [math]::Round($item.Length / 1MB, 2)
           Write-Host "产物体积: $sizeMB MB ($($item.Length) bytes)"
-          if ($item.Length -lt 35MB) {
-            Write-Error "产物体积异常过小 ($sizeMB MB)，可能缺少 hiddenimports 或 tkinter！"
-            exit 1
-          }
+          $p = Start-Process dist\XiaoyuToolbox-OSS.exe -ArgumentList '--smoke-loopback' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error '冒烟超时'; exit 1 }
+          if ($p.ExitCode -ne 0) { Write-Error "冒烟失败: $($p.ExitCode)"; exit 1 }
 
       - name: Assemble distribution package and checksums
         shell: pwsh
@@ -146,7 +123,7 @@ jobs:
           if (Test-Path "dist\release_assets_table.md") {
             $notes += (Get-Content "dist\release_assets_table.md" -Raw) + "`n`n"
           }
-          $notes += "### 💻 运行要求`n`n- Windows 10 (19045+) / Windows 11`n- 已安装 Microsoft Edge WebView2 Runtime（系统通常已内置）`n"
+          $notes += "### 💻 运行要求`n`n- Windows 10 (19045+) / Windows 11`n- Epic 领取窗口需要 Microsoft Edge WebView2 Runtime（系统通常已内置）`n"
           Set-Content -Path $bodyFile -Value $notes -Encoding UTF8
           Write-Host "Generated release body at $bodyFile"
 
