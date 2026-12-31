@@ -1,7 +1,7 @@
 //! Minimal HTTP/1.1 front: one request per connection, like the Python service it replaces.
 use crate::App;
 use serde_json::{json, Value};
-use std::{fs, io::{self, Read, Write}, net::{Ipv4Addr, Shutdown, TcpListener, TcpStream}, path::{Path, PathBuf}, sync::Arc, time::Duration};
+use std::{io::{self, Read, Write}, net::{Ipv4Addr, Shutdown, TcpListener, TcpStream}, sync::Arc, time::Duration};
 
 const HEAD_LIMIT: usize = 64 * 1024;
 pub enum Body { Empty, TooLarge, Data(Vec<u8>) }
@@ -118,9 +118,6 @@ fn handle(mut client: TcpStream, app: &App) -> io::Result<()> {
     if !app.migrated(&head.method, head.path()) {
         if app.upstream == 0 {
             if head.method == "OPTIONS" { return preflight(&mut client); }
-            if head.method == "GET" && !head.path().starts_with("/api/") {
-                return serve_webui(&mut client, &app.data_dir, head.path());
-            }
             return reply(&mut client, 404, &json!({"error": "not found"}));
         }
         return relay(client, app.upstream, &head, early, length);
@@ -167,50 +164,6 @@ fn handle(mut client: TcpStream, app: &App) -> io::Result<()> {
     }
     let (code, value) = app.answer(&head.method, head.path(), &Query::parse(&head.target), body);
     reply(&mut client, code, &value)
-}
-
-fn safe_webui_path(data_dir: &Path, raw_path: &str) -> Option<PathBuf> {
-    let clean = raw_path.trim_start_matches('/');
-    let rel = if clean.is_empty() { "index.html".to_owned() } else { percent_decode(clean) };
-    if rel.is_empty() || rel.contains("..") || rel.contains(['\\', ':', '\0']) { return None; }
-    let mut path = data_dir.join("webui");
-    for seg in rel.split('/') {
-        if seg.is_empty() || seg == "." || seg == ".." { return None; }
-        path.push(seg);
-    }
-    path.is_file().then_some(path)
-}
-
-fn webui_mime(path: &Path) -> &'static str {
-    match path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase().as_str() {
-        "html" | "htm" => "text/html; charset=utf-8",
-        "js" | "mjs" => "application/javascript; charset=utf-8",
-        "css" => "text/css; charset=utf-8",
-        "json" => "application/json; charset=utf-8",
-        "svg" => "image/svg+xml",
-        "png" => "image/png",
-        "jpg" | "jpeg" => "image/jpeg",
-        "ico" => "image/x-icon",
-        "webp" => "image/webp",
-        "woff2" => "font/woff2",
-        "woff" => "font/woff",
-        "ttf" => "font/ttf",
-        "txt" | "md" => "text/plain; charset=utf-8",
-        _ => "application/octet-stream",
-    }
-}
-
-fn serve_webui(client: &mut TcpStream, data_dir: &Path, raw_path: &str) -> io::Result<()> {
-    let Some(path) = safe_webui_path(data_dir, raw_path) else {
-        return reply(client, 404, &json!({"error": "not found"}));
-    };
-    let Ok(bytes) = fs::read(&path) else {
-        return reply(client, 404, &json!({"error": "not found"}));
-    };
-    let mime = webui_mime(&path);
-    client.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n", bytes.len()).as_bytes())?;
-    client.write_all(&bytes)?;
-    finish(client)
 }
 
 thread_local! {
@@ -314,16 +267,10 @@ codex: None, antigravity_sw: None, clash_inspector: None, clash_nodes: None, too
         c.read_to_end(&mut got).unwrap();
         assert!(got.ends_with(b"data: 2\n\n"));
     }
-    #[test] fn standalone_serves_webui_and_blocks_traversal() {
-        let dir = std::env::temp_dir().join(format!("xy-webui-test-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&dir);
-        fs::create_dir_all(dir.join("webui")).unwrap();
-        fs::write(dir.join("secret.txt"), "topsecret").unwrap();
-        fs::write(dir.join("webui/index.html"), "<h1>ok</h1>").unwrap();
-        fs::write(dir.join("webui/app.js"), "console.log(1)").unwrap();
-        assert!(safe_webui_path(&dir, "/../secret.txt").is_none());
-        assert!(safe_webui_path(&dir, "/%2e%2e/secret.txt").is_none());
-        assert_eq!(webui_mime(Path::new("x.js")), "application/javascript; charset=utf-8");
+    #[test] fn standalone_returns_404_for_unknown_routes() {
+        let dir = std::env::temp_dir().join(format!("xy-standalone-404-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
 
         let front = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let at = front.local_addr().unwrap();
@@ -339,13 +286,10 @@ codex: None, antigravity_sw: None, clash_inspector: None, clash_nodes: None, too
             let _ = c.read_to_string(&mut buf);
             buf
         };
-        let r_root = ask("GET / HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-        assert!(r_root.starts_with("HTTP/1.1 200 OK") && r_root.contains("text/html") && r_root.ends_with("<h1>ok</h1>"));
-        let r_js = ask("GET /app.js HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-        assert!(r_js.starts_with("HTTP/1.1 200 OK") && r_js.contains("application/javascript") && r_js.ends_with("console.log(1)"));
-        assert!(ask("GET /../secret.txt HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n").starts_with("HTTP/1.1 404 Not Found"));
-        let r_api = ask("GET /api/ag-glass/status HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
-        assert!(r_api.starts_with("HTTP/1.1 404 Not Found") && r_api.contains("not found"));
-        let _ = fs::remove_dir_all(&dir);
+        for path in ["/", "/app.js", "/api/ag-glass/status"] {
+            let resp = ask(&format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n"));
+            assert!(resp.starts_with("HTTP/1.1 404 Not Found") && resp.contains("not found"), "{path}: {resp}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

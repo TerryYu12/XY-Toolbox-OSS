@@ -405,15 +405,15 @@ component QuotaCard inherits Rectangle {
                         horizontal-stretch: 0;
                         if src.id == "antigravity": Rectangle {
                             width: 18px; height: 18px; border-radius: 5px; clip: true;
-                            Image { source: @image-url("../../webui/icons/quota-antigravity.png"); width: 18px; height: 18px; }
+                            Image { source: @image-url("../../assets/icons/quota-antigravity.png"); width: 18px; height: 18px; }
                         }
                         if src.id == "claude": Rectangle {
                             width: 18px; height: 18px; border-radius: 5px; clip: true;
-                            Image { source: @image-url("../../webui/icons/quota-claude.png"); width: 18px; height: 18px; }
+                            Image { source: @image-url("../../assets/icons/quota-claude.png"); width: 18px; height: 18px; }
                         }
                         if src.id == "codex": Rectangle {
                             width: 18px; height: 18px; border-radius: 5px; clip: true;
-                            Image { source: @image-url("../../webui/icons/quota-codex.png"); width: 18px; height: 18px; }
+                            Image { source: @image-url("../../assets/icons/quota-codex.png"); width: 18px; height: 18px; }
                         }
                         if src.id != "antigravity" && src.id != "claude" && src.id != "codex": Rectangle {
                             height: 18px; border-radius: 9px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;

@@ -28,7 +28,6 @@ permissions:
   contents: write
 
 env:
-  PYTHONIOENCODING: utf-8
   CARGO_TARGET_DIR: ${{ github.workspace }}/target
 
 jobs:
@@ -90,7 +89,7 @@ jobs:
       - name: Assemble distribution package and checksums
         shell: pwsh
         run: |
-          python tools/package_oss_zip.py
+          cargo run --release --manifest-path rust_backend/Cargo.toml --bin package_oss_zip --locked
 
       - name: Append job summary
         shell: pwsh

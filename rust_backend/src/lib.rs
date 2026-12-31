@@ -11,7 +11,7 @@ pub mod clipboard;
 mod codex;
 pub mod epic;
 mod fetch;
-mod common;
+pub mod common;
 mod gguf;
 mod homes;
 pub mod hotkeys;

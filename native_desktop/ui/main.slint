@@ -136,7 +136,7 @@ component GroupHead inherits Rectangle {
 
 export component MainWindow inherits Window {
     title: "小宇工具箱";
-    icon: @image-url("../../webui/icons/app_logo.svg");
+    icon: @image-url("../../assets/icons/app_logo.svg");
     preferred-width: 1280px; preferred-height: 880px;
     min-width: 860px; min-height: 510px;
     in-out property <bool> rail-collapsed;
@@ -424,7 +424,7 @@ export component MainWindow inherits Window {
                 padding-left: root.rail-compact ? 6px : 10px; padding-right: self.padding-left; padding-top: 10px; padding-bottom: 10px; spacing: 8px;
                 if !root.rail-compact: HorizontalLayout {
                     spacing: 9px; padding-left: 2px; padding-right: 2px; padding-top: 2px; padding-bottom: 4px;
-                    VerticalLayout { alignment: center; Image { source: @image-url("../../webui/icons/app_logo.svg"); width: 28px; height: 28px; } }
+                    VerticalLayout { alignment: center; Image { source: @image-url("../../assets/icons/app_logo.svg"); width: 28px; height: 28px; } }
                     VerticalLayout {
                         horizontal-stretch: 1; min-width: 0px; alignment: center; spacing: 1px;
                         Text { text: "小宇工具箱"; font-size: 14px; font-weight: 800; color: Theme.tx; overflow: elide; }
@@ -453,7 +453,7 @@ export component MainWindow inherits Window {
                 }
                 if root.rail-compact: HorizontalLayout {
                     alignment: center; padding-top: 2px; padding-bottom: 4px;
-                    Image { source: @image-url("../../webui/icons/app_logo.svg"); width: 28px; height: 28px; }
+                    Image { source: @image-url("../../assets/icons/app_logo.svg"); width: 28px; height: 28px; }
                 }
                 Rectangle { height: 1px; background: Theme.hair; }
                 HorizontalLayout {

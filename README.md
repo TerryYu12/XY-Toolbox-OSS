@@ -89,7 +89,7 @@ Windows 桌面轻量实用工具合集：划词翻译、系统 OCR、剪贴板�
 ![智能磁盘清理](assets/screenshots/diskcleaner.png)
 
 - **社区规则驱动**：基于 Winapp2 社区 3000+ 条清理规则，靶向扫描系统临时文件、各软件应用缓存与无用残留。
-- **SpaceSniffer 空间透视**：内置 Treemap 矩形树状图引擎，直观可视化大文件与空间占用分布。
+- **空间占用排行**：按盘符或指定目录扫描，直观查看目录空间占用分布。
 - **安全防误删保障**：扫描结果按风险分级（安全 / 需注意 / 谨慎），默认全不勾选；文件清理送入 Windows 回收站，可还原。
 
 ---
@@ -160,7 +160,6 @@ Windows 桌面轻量实用工具合集：划词翻译、系统 OCR、剪贴板�
 
 - **桌面界面**（`native_desktop/`）：用 Slint 写的原生窗口，负责主界面、托盘、热键、翻译浮窗和截图 OCR。
 - **本机服务**（`rust_backend/`）：负责统计用量、查询额度、切换账号、抓取榜单和清理磁盘，通过 `127.0.0.1:8790` 提供接口。
-- **浏览器版**（`webui/`）：和桌面界面使用同一套接口。
 
 用量直接读取各个 Agent 存在本机的会话记录，不需要改 Agent 的配置，请求也不经过工具箱。额度向各家官方接口查询。
 
@@ -216,10 +215,10 @@ cargo build --release
 cd ..
 mkdir dist
 copy native_desktop\target\release\xiaoyu-native-preview.exe dist\XiaoyuToolbox-OSS.exe
-python tools\package_oss_zip.py
+cargo run --release --manifest-path rust_backend\Cargo.toml --bin package_oss_zip --locked
 ```
 
-最后一步生成压缩包和校验文件，需要 Python 3，可以跳过。
+最后一步生成压缩包和校验文件，可以跳过。
 
 ### 源码结构
 
@@ -227,7 +226,6 @@ python tools\package_oss_zip.py
 |---|---|
 | `native_desktop/` | Slint 桌面窗口、托盘、热键、翻译浮窗、OCR |
 | `rust_backend/` | 本机服务：用量统计、额度、账号切换、资讯榜单、清理、节点检测 |
-| `webui/` | 浏览器版界面，由本机服务在 8790 提供 |
 
 2.6.0 及更早的 Python 版在 git 历史里。
 

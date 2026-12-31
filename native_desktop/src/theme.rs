@@ -147,22 +147,17 @@ pub const DENSITIES: [f32; 3] = [0.82, 1.0, 1.18];
 #[cfg(test)]
 mod tests {
     use super::*;
-    /// The native table must not drift from the stylesheet the web UI uses.
-    #[test] fn palettes_match_the_web_stylesheet() {
-        let css = include_str!("../../webui/style.css").replace("\r\n", "\n");
+    /// Every built-in theme must keep a unique key, valid lookup, and opaque core ink/surface colours.
+    #[test] fn palettes_have_unique_keys_and_valid_colors() {
+        assert_eq!(THEMES.len(), 8);
+        let mut keys = BTreeSet::new();
         for t in &THEMES {
-            let head = match t.key { "dark" => "\n:root {".into(), "light" => "\nbody.light {".into(),
-                "sepia" | "slate" => format!("\nbody.light.theme-{} {{", t.key), k => format!("\nbody.theme-{k} {{") };
-            let start = css.find(&head).unwrap_or_else(|| panic!("no block for {}", t.key)) + head.len();
-            let block = &css[start..start + css[start..].find("\n}").unwrap()];
-            let names = ["bg", "s1", "s2", "s3", "hair", "tx", "tx2", "acc", "acc-tx", "acc-soft", "ok"];
-            for (name, value) in names.iter().zip(t.colors) {
-                let raw = block.split(&format!("--{name}:")).nth(1).unwrap_or_else(|| panic!("{} --{name}", t.key)).split(';').next().unwrap().trim();
-                let want = if let Some(hex) = raw.strip_prefix('#') { 0xff00_0000 | u32::from_str_radix(hex, 16).unwrap() } else {
-                    let n = raw.trim_start_matches("rgba(").trim_end_matches(')').split(',').map(|x| x.trim().parse::<f32>().unwrap()).collect::<Vec<_>>();
-                    ((n[3] * 255.0).round() as u32) << 24 | (n[0] as u32) << 16 | (n[1] as u32) << 8 | n[2] as u32
-                };
-                assert_eq!(value, want, "{} --{name}: {raw}", t.key);
+            assert!(!t.key.is_empty() && keys.insert(t.key), "duplicate or empty key: {}", t.key);
+            assert!(!t.name.is_empty(), "empty name for {}", t.key);
+            let found = palette(t.key).unwrap_or_else(|| panic!("palette({}) missing", t.key));
+            assert_eq!(found.colors, t.colors);
+            for idx in [0, 5, 7, 10] {
+                assert_eq!(t.colors[idx] >> 24, 0xff, "{} color[{idx}] must be opaque", t.key);
             }
         }
     }
