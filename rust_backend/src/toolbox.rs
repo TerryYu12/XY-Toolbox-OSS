@@ -11,6 +11,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+pub(crate) const BUILD_VERSION: &str = include_str!("../../VERSION");
 const UPDATE_CACHE_TTL_SECS: f64 = 3600.0;
 const GITHUB_RELEASE_API: &str = "https://api.github.com/repos/TerryYu12/XY-Toolbox-OSS/releases/latest";
 
@@ -51,7 +52,8 @@ impl Toolbox {
                 }
             }
         }
-        "unknown".into()
+        // 只下载单个 exe 时旁边没有 VERSION，用编译时的版本号，否则检查更新永远没有结果
+        BUILD_VERSION.trim().to_owned()
     }
 
     pub fn status(
@@ -406,6 +408,11 @@ mod tests {
 
         let tb = Toolbox::new(&base);
         assert_eq!(tb.get_window_theme()["theme"], "dark");
+        if !Path::new("VERSION").exists() {
+            assert_eq!(tb.app_version(), BUILD_VERSION.trim());
+        }
+        fs::write(base.join("VERSION"), "9.9.9\n").unwrap();
+        assert_eq!(tb.app_version(), "9.9.9");
         let (code_bad, bad) = tb.set_window_theme(&json!({"theme": "sepia"}));
         assert_eq!(code_bad, 400);
         assert_eq!(bad["ok"], false);

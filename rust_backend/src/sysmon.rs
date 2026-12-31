@@ -235,7 +235,7 @@ impl Sysmon {
                 }
             }
         }
-        "unknown".into()
+        crate::toolbox::BUILD_VERSION.trim().to_owned()
     }
 
     fn webui_mtime(&self, dir: &Path) -> String {
