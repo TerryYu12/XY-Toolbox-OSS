@@ -706,7 +706,7 @@ pub fn install(
                 ok: true,
                 has_update: true,
                 in_app_supported: true,
-                current_version: if cur.is_empty() { "3.0.0".to_owned() } else { cur },
+                current_version: if cur.is_empty() { "3.0.1".to_owned() } else { cur },
                 latest_version: "3.1.0".to_owned(),
                 release_title: "v3.1.0 性能与升级体验优化".to_owned(),
                 release_notes: "新增：\n- 全应用内自动检查、流式下载、SHA-256 校验与一键重启安装\n- 优化仪表盘加载速度与主题配色细节\n\n修复：\n- 修复部分情况下版本状态未及时刷新的问题".to_owned(),
