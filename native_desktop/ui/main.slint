@@ -15,6 +15,8 @@ export { Entry, CompareDatum, AgentLane, WorkerChip, ZoneSummary, ZoneState, Zon
 import { AgentMonitorView, MonitorState, MonitorDiffLine, MonitorEventView, MonitorFileChip, MonitorTurnView, MonitorSessionItem, MonitorProjectGroup } from "agent_monitor_views.slint";
 export { MonitorState, MonitorDiffLine, MonitorEventView, MonitorFileChip, MonitorTurnView, MonitorSessionItem, MonitorProjectGroup }
 import { CleanerView, NodesView, TranslateView, ClipboardView } from "tools_views.slint";
+import { UpdateState, UpdateDialogOverlay } from "update_dialog.slint";
+export { UpdateState }
 
 export struct NavGroup { key: string, label: string, count: int, collapsed: bool, items: [int] }
 
@@ -164,6 +166,8 @@ export component MainWindow inherits Window {
     changed seen-3 => { root.tree-stale = true; }
     private property <string> seen-4: DashPrefsState.custom-error;
     changed seen-4 => { root.tree-stale = true; }
+    private property <bool> seen-update-dialog: UpdateState.dialog-open;
+    changed seen-update-dialog => { root.tree-stale = true; }
     private property <string> seen-5: DashPrefsState.budget-error;
     changed seen-5 => { root.tree-stale = true; }
     private property <bool> seen-6: DashExtra.editing;
@@ -406,6 +410,10 @@ export component MainWindow inherits Window {
         focus-on-click: false;
         focus-on-tab-navigation: false;
         capture-key-pressed(event) => {
+            if UpdateState.dialog-open && UpdateState.stage != "installing" && event.text == Key.Escape {
+                UpdateState.remind-later();
+                return accept;
+            }
             if event.modifiers.control && !event.modifiers.alt && !event.modifiers.meta
                && !event.modifiers.shift && event.text == "k" {
                 nav-search.focus();
@@ -454,6 +462,72 @@ export component MainWindow inherits Window {
                 if root.rail-compact: HorizontalLayout {
                     alignment: center; padding-top: 2px; padding-bottom: 4px;
                     Image { source: @image-url("../../assets/icons/app_logo.svg"); width: 28px; height: 28px; }
+                }
+                if !root.rail-compact && UpdateState.has-update: Rectangle {
+                    height: 26px;
+                    border-radius: 7px;
+                    background: upd-pill-tap.has-hover ? Theme.s3 : Theme.acc-soft;
+                    border-width: 1px;
+                    border-color: Theme.acc;
+                    accessible-role: button;
+                    accessible-label: "发现新版本 v" + UpdateState.latest-version;
+                    accessible-action-default => { UpdateState.open-dialog(); }
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle { width: 6px; height: 6px; border-radius: 3px; background: Theme.ok; }
+                        }
+                        Text {
+                            text: UpdateState.stage == "downloading"
+                                ? "下载新版 " + Math.round(max(0.0, min(1.0, UpdateState.progress)) * 100.0) + "%"
+                                : (UpdateState.stage == "verifying"
+                                    ? "校验新版中…"
+                                    : (UpdateState.stage == "ready"
+                                        ? "点击安装 v" + UpdateState.latest-version
+                                        : "发现新版 v" + UpdateState.latest-version));
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.acc-tx;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                    }
+                    upd-pill-tap := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { UpdateState.open-dialog(); }
+                    }
+                }
+                if root.rail-compact && UpdateState.has-update: Rectangle {
+                    height: 24px;
+                    border-radius: 7px;
+                    background: upd-mini-tap.has-hover ? Theme.s3 : Theme.acc-soft;
+                    border-width: 1px;
+                    border-color: Theme.acc;
+                    accessible-role: button;
+                    accessible-label: "发现新版本 v" + UpdateState.latest-version;
+                    accessible-action-default => { UpdateState.open-dialog(); }
+                    Text {
+                        text: UpdateState.stage == "downloading"
+                            ? "" + Math.round(max(0.0, min(1.0, UpdateState.progress)) * 100.0) + "%"
+                            : (UpdateState.stage == "verifying"
+                                ? "校验"
+                                : (UpdateState.stage == "ready" ? "安装" : "新版"));
+                        font-size: 10.5px;
+                        font-weight: 700;
+                        color: Theme.ok;
+                        width: parent.width;
+                        height: parent.height;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                    upd-mini-tap := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { UpdateState.open-dialog(); }
+                    }
                 }
                 Rectangle { height: 1px; background: Theme.hair; }
                 HorizontalLayout {
@@ -895,6 +969,10 @@ export component MainWindow inherits Window {
             }
           }
         }
+      }
+      if UpdateState.dialog-open: UpdateDialogOverlay {
+          width: 100%;
+          height: 100%;
       }
     }
 }

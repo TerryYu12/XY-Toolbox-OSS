@@ -20,6 +20,7 @@ mod utilities;
 mod account_views;
 mod settings;
 mod theme;
+mod updater;
 
 slint::include_modules!();
 
@@ -1739,6 +1740,15 @@ fn main() -> Result<(), slint::PlatformError> {
         None
     };
     let layout=Rc::new(RefCell::new(layout));
+    let _updater = updater::install(
+        &ui,
+        port,
+        demo,
+        smoke,
+        persist,
+        layout.clone(),
+        args.iter().any(|a| a == "--demo-update"),
+    );
     let nav_layout=layout.clone();
     account_views::register(&ui,demo);
     let nav_labels=ui.get_nav_labels().iter().collect::<Vec<_>>();

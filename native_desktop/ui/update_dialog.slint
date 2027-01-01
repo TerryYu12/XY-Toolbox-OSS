@@ -1,0 +1,484 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export global UpdateState {
+    in-out property <bool> dialog-open: false;
+    in property <bool> has-update: false;
+    in property <bool> checking: false;
+    in property <bool> in-app-supported: false;
+    // idle | downloading | verifying | ready | installing | error | cancelled
+    in property <string> stage: "idle";
+    in property <string> current-version;
+    in property <string> latest-version;
+    in property <string> release-title;
+    in property <string> release-notes;
+    in property <string> published-date;
+    in property <string> asset-label;
+    in property <float> progress: 0;
+    in property <string> progress-text;
+    in property <string> error-text;
+    in property <bool> sha256-verified: false;
+    in property <string> status-text: "未检查";
+    // 0 = neutral/checking, 1 = latest, -1 = has update or error
+    in property <int> status-level: 0;
+
+    callback check-now();
+    callback open-dialog();
+    callback remind-later();
+    callback skip-version();
+    callback start-download();
+    callback cancel-download();
+    callback install-now();
+}
+
+component UpdateDialogBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> accent: false;
+    in property <bool> quiet: false;
+    callback clicked;
+    function press() {
+        if root.enabled {
+            root.clicked();
+        }
+    }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: lbl.preferred-width + 26px;
+    preferred-width: self.min-width;
+    height: 32px;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-radius: 8px;
+    border-width: root.quiet ? 0px : 1px;
+    border-color: root.accent ? Theme.acc : (keys.has-focus ? Theme.acc : Theme.hair);
+    background: root.accent
+        ? Theme.acc
+        : (root.enabled && tap.has-hover ? Theme.s3 : (root.quiet ? transparent : Theme.s2));
+    opacity: root.enabled ? 1 : 0.5;
+
+    lbl := Text {
+        text: root.text;
+        color: root.accent ? (Theme.key == "warp" ? Theme.bg : #ffffff) : (root.quiet ? Theme.tx2 : Theme.tx);
+        font-size: 12.5px;
+        font-weight: root.accent ? 600 : 500;
+        width: parent.width;
+        height: parent.height;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == "\n" {
+                root.press();
+                return accept;
+            }
+            return reject;
+        }
+    }
+
+    tap := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => { root.press(); }
+    }
+}
+
+export component UpdateDialogOverlay inherits Rectangle {
+    background: #00000088;
+
+    TouchArea {
+        clicked => {
+            if UpdateState.stage != "installing" {
+                UpdateState.remind-later();
+            }
+        }
+    }
+
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: min(500px, parent.width - 40px);
+        height: min(536px, parent.height - 48px);
+        border-radius: 14px;
+        background: Theme.s1;
+        border-width: 1px;
+        border-color: Theme.hair;
+        clip: true;
+
+        // Swallow pointer clicks inside the dialog card so they do not dismiss via the backdrop.
+        TouchArea {}
+
+        VerticalLayout {
+            padding: 0px;
+            spacing: 0px;
+
+            // Header
+            Rectangle {
+                height: 50px;
+                VerticalLayout {
+                    padding-left: 18px;
+                    padding-right: 14px;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                border-radius: 4px;
+                                background: UpdateState.stage == "error" ? #ef4444 : Theme.ok;
+                            }
+                        }
+                        Text {
+                            text: UpdateState.stage == "ready"
+                                ? "新版本已准备就绪"
+                                : (UpdateState.stage == "downloading" || UpdateState.stage == "verifying"
+                                    ? "正在下载新版本"
+                                    : (UpdateState.stage == "installing" ? "正在安装更新" : "发现新版本"));
+                            font-size: 15px;
+                            font-weight: 700;
+                            color: Theme.tx;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if UpdateState.stage != "installing": Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 7px;
+                            background: close-tap.has-hover ? Theme.s3 : transparent;
+                            accessible-role: button;
+                            accessible-label: "关闭";
+                            accessible-action-default => { UpdateState.remind-later(); }
+                            Text {
+                                text: "×";
+                                font-size: 16px;
+                                font-weight: 600;
+                                color: Theme.tx2;
+                                width: parent.width;
+                                height: parent.height;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                            close-tap := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { UpdateState.remind-later(); }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.hair; }
+
+            // Body
+            VerticalLayout {
+                vertical-stretch: 1;
+                padding: 16px;
+                spacing: 12px;
+
+                HorizontalLayout {
+                    spacing: 10px;
+                    Rectangle {
+                        min-width: 112px;
+                        height: 54px;
+                        border-radius: 10px;
+                        background: Theme.s2;
+                        border-width: 1px;
+                        border-color: Theme.hair;
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: "当前版本"; font-size: 11px; color: Theme.tx2; }
+                            Text {
+                                text: UpdateState.current-version == "" ? "--" : "v" + UpdateState.current-version;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.tx;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Text { text: "→"; font-size: 14px; color: Theme.tx2; }
+                    }
+                    Rectangle {
+                        min-width: 112px;
+                        height: 54px;
+                        border-radius: 10px;
+                        background: Theme.acc-soft;
+                        border-width: 1px;
+                        border-color: Theme.acc;
+                        VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 12px;
+                            alignment: center;
+                            spacing: 2px;
+                            Text { text: "最新版本"; font-size: 11px; color: Theme.tx2; }
+                            Text {
+                                text: UpdateState.latest-version == "" ? "--" : "v" + UpdateState.latest-version;
+                                font-size: 14px;
+                                font-weight: 700;
+                                color: Theme.ok;
+                            }
+                        }
+                    }
+                    Rectangle { horizontal-stretch: 1; }
+                    if UpdateState.published-date != "": VerticalLayout {
+                        alignment: center;
+                        Text {
+                            text: "发布于 " + UpdateState.published-date;
+                            font-size: 11.5px;
+                            color: Theme.tx2;
+                        }
+                    }
+                }
+
+                if UpdateState.release-title != "": Text {
+                    text: UpdateState.release-title;
+                    font-size: 13px;
+                    font-weight: 600;
+                    color: Theme.tx;
+                    wrap: word-wrap;
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    min-height: 110px;
+                    border-radius: 10px;
+                    background: Theme.s2;
+                    border-width: 1px;
+                    border-color: Theme.hair;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Text {
+                            text: "更新内容";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.tx2;
+                        }
+                        ScrollView {
+                            vertical-stretch: 1;
+                            VerticalLayout {
+                                padding-right: 4px;
+                                Text {
+                                    text: UpdateState.release-notes;
+                                    font-size: 12px;
+                                    color: Theme.tx2;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if UpdateState.stage == "downloading" || UpdateState.stage == "verifying": Rectangle {
+                    border-radius: 10px;
+                    background: Theme.s2;
+                    border-width: 1px;
+                    border-color: Theme.acc;
+                    VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: UpdateState.stage == "verifying" ? "正在校验完整性…" : "正在应用内下载更新包";
+                                font-size: 12px;
+                                font-weight: 600;
+                                color: Theme.tx;
+                                horizontal-stretch: 1;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: "" + Math.round(max(0.0, min(1.0, UpdateState.progress)) * 100.0) + "%";
+                                font-size: 12px;
+                                font-weight: 700;
+                                color: Theme.acc-tx;
+                            }
+                        }
+                        Rectangle {
+                            height: 8px;
+                            border-radius: 4px;
+                            background: Theme.s3;
+                            clip: true;
+                            Rectangle {
+                                x: 0px;
+                                y: 0px;
+                                height: parent.height;
+                                width: parent.width * max(0.0, min(1.0, UpdateState.progress));
+                                border-radius: 4px;
+                                background: UpdateState.stage == "verifying" ? Theme.ok : Theme.acc;
+                            }
+                        }
+                        if UpdateState.progress-text != "": Text {
+                            text: UpdateState.progress-text;
+                            font-size: 11px;
+                            color: Theme.tx2;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                if UpdateState.stage == "ready": Rectangle {
+                    border-radius: 9px;
+                    background: Theme.acc-soft;
+                    border-width: 1px;
+                    border-color: Theme.ok;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle { width: 8px; height: 8px; border-radius: 4px; background: Theme.ok; }
+                        }
+                        Text {
+                            text: UpdateState.sha256-verified
+                                ? "新版 v" + UpdateState.latest-version + " 已下载并通过 SHA-256 校验，点击「立即安装并重启」即可自动替换并保留全部数据。"
+                                : "新版 v" + UpdateState.latest-version + " 已下载完成，点击「立即安装并重启」即可自动替换并保留全部数据。";
+                            font-size: 11.5px;
+                            color: Theme.tx;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                if UpdateState.stage == "installing": Rectangle {
+                    border-radius: 9px;
+                    background: Theme.acc-soft;
+                    border-width: 1px;
+                    border-color: Theme.acc;
+                    HorizontalLayout {
+                        padding: 10px;
+                        Text {
+                            text: "正在关闭旧进程并安装新版，稍后将自动重启…";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.acc-tx;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                if UpdateState.stage == "error" && UpdateState.error-text != "": Rectangle {
+                    border-radius: 9px;
+                    background: #ef44441a;
+                    border-width: 1px;
+                    border-color: #ef4444;
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        Text {
+                            text: UpdateState.error-text;
+                            font-size: 11.5px;
+                            color: #ef4444;
+                            wrap: word-wrap;
+                            horizontal-stretch: 1;
+                        }
+                    }
+                }
+
+                if UpdateState.stage != "downloading" && UpdateState.stage != "verifying" && UpdateState.stage != "ready" && UpdateState.stage != "installing": Rectangle {
+                    border-radius: 8px;
+                    background: Theme.s2;
+                    border-width: 1px;
+                    border-color: Theme.hair;
+                    VerticalLayout {
+                        padding-left: 11px;
+                        padding-right: 11px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 3px;
+                        if UpdateState.asset-label != "": Text {
+                            text: UpdateState.asset-label;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.tx;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: UpdateState.in-app-supported
+                                ? "将在应用内完成下载、完整性校验与自动重启安装，本地配置与数据不受影响。"
+                                : "当前 Release 暂未附带可直接安装的分发资产，请稍后再试或等待新版发布。";
+                            font-size: 11.5px;
+                            color: Theme.tx2;
+                            wrap: word-wrap;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.hair; }
+
+            // Footer
+            Rectangle {
+                height: 56px;
+                VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    alignment: center;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        if UpdateState.stage == "downloading" || UpdateState.stage == "verifying": UpdateDialogBtn {
+                            text: "取消下载";
+                            quiet: true;
+                            enabled: UpdateState.stage == "downloading";
+                            clicked => { UpdateState.cancel-download(); }
+                        }
+                        if UpdateState.stage != "downloading" && UpdateState.stage != "verifying" && UpdateState.stage != "ready" && UpdateState.stage != "installing": UpdateDialogBtn {
+                            text: "跳过此版本";
+                            quiet: true;
+                            clicked => { UpdateState.skip-version(); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if UpdateState.stage == "downloading" || UpdateState.stage == "verifying": UpdateDialogBtn {
+                            text: "后台下载";
+                            clicked => { UpdateState.remind-later(); }
+                        }
+                        if UpdateState.stage == "ready": UpdateDialogBtn {
+                            text: "稍后安装";
+                            clicked => { UpdateState.remind-later(); }
+                        }
+                        if UpdateState.stage == "ready": UpdateDialogBtn {
+                            text: "立即安装并重启";
+                            accent: true;
+                            clicked => { UpdateState.install-now(); }
+                        }
+                        if UpdateState.stage == "installing": UpdateDialogBtn {
+                            text: "正在重启安装…";
+                            accent: true;
+                            enabled: false;
+                        }
+                        if UpdateState.stage != "downloading" && UpdateState.stage != "verifying" && UpdateState.stage != "ready" && UpdateState.stage != "installing": UpdateDialogBtn {
+                            text: "稍后再说";
+                            clicked => { UpdateState.remind-later(); }
+                        }
+                        if UpdateState.stage != "downloading" && UpdateState.stage != "verifying" && UpdateState.stage != "ready" && UpdateState.stage != "installing": UpdateDialogBtn {
+                            text: UpdateState.stage == "error" ? "重试下载" : "立即下载更新";
+                            accent: true;
+                            enabled: UpdateState.in-app-supported;
+                            clicked => { UpdateState.start-download(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

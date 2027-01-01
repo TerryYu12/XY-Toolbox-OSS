@@ -70,8 +70,8 @@ impl App {
             | ("POST", "/api/antigravity/switch" | "/api/antigravity/save_current" | "/api/antigravity/exchange_rt" | "/api/antigravity/profile/save" | "/api/antigravity/profile/delete" | "/api/antigravity/reorder" | "/api/antigravity/profile/move" | "/api/antigravity/restart")
         ) { return true; }
         if self.tools.is_some() && matches!((method,path),
-            ("POST","/api/modules/install"|"/api/modules/uninstall"|"/api/quota/refresh"|"/api/window/theme")|
-            ("GET","/api/stats/tools"|"/api/toolbox/status"|"/api/toolbox/features"|"/api/toolbox/check_update"|"/api/window/theme")|
+            ("POST","/api/modules/install"|"/api/modules/uninstall"|"/api/quota/refresh"|"/api/window/theme"|"/api/toolbox/update/download"|"/api/toolbox/update/cancel"|"/api/toolbox/update/install")|
+            ("GET","/api/stats/tools"|"/api/toolbox/status"|"/api/toolbox/features"|"/api/toolbox/check_update"|"/api/toolbox/update/status"|"/api/window/theme")|
             ("GET","/api/cleaner/drives"|"/api/cleaner/status"|"/api/cleaner/result"|"/api/cleaner/report"|"/api/cleaner/rules"|"/api/cleaner/protected_paths") |
             ("POST","/api/cleaner/scan"|"/api/cleaner/select"|"/api/cleaner/clean"|"/api/cleaner/protect_path")
         ) {return true;}
@@ -327,6 +327,10 @@ impl App {
                 let force = matches!(query.get("force"), Some("1" | "true" | "True"));
                 (200, self.toolbox.check_update(force))
             }
+            ("GET", "/api/toolbox/update/status") if self.tools.is_some() => (200, self.toolbox.update_status()),
+            ("POST", "/api/toolbox/update/download") if self.tools.is_some() => self.toolbox.start_update_download(),
+            ("POST", "/api/toolbox/update/cancel") if self.tools.is_some() => (200, self.toolbox.cancel_update_download()),
+            ("POST", "/api/toolbox/update/install") if self.tools.is_some() => self.toolbox.install_staged_update(),
             ("GET", "/api/window/theme") if self.tools.is_some() => (200, self.toolbox.get_window_theme()),
             ("POST", "/api/window/theme") if self.tools.is_some() => self.toolbox.set_window_theme(&body.object()),
             ("POST", "/api/quota/refresh") if self.tools.is_some() => (200, self.quota.refresh()),

@@ -1,6 +1,7 @@
 import { ScrollView, LineEdit } from "std-widgets.slint";
 import { Theme, ThemeChip } from "theme.slint";
 import { SettingsNavigation } from "tools_views.slint";
+import { UpdateState } from "update_dialog.slint";
 
 component ThemeSwatchCard inherits Rectangle {
     in property <ThemeChip> chip;
@@ -831,6 +832,25 @@ export component SettingsView inherits VerticalLayout {
                         Rectangle { horizontal-stretch: 1; }
                         Text { text: "当前版本 " + root.app-version; font-size: 13px; font-weight: 600; color: Theme.acc-tx; vertical-alignment: center; }
                     }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        VerticalLayout {
+                            alignment: center;
+                            SettingPill { text: UpdateState.status-text; level: UpdateState.status-level; }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        if UpdateState.has-update: SettingButton {
+                            text: UpdateState.stage == "ready"
+                                ? "立即安装"
+                                : (UpdateState.stage == "downloading" || UpdateState.stage == "verifying" ? "查看进度" : "查看新版");
+                            clicked => { UpdateState.open-dialog(); }
+                        }
+                        SettingButton {
+                            text: UpdateState.checking ? "检查中…" : "检查更新";
+                            enabled: !UpdateState.checking;
+                            clicked => { UpdateState.check-now(); }
+                        }
+                    }
                     if root.toolbox-status != "": SettingBanner { text: root.toolbox-status; warn: root.service-items.length == 0; }
                     for svc in root.service-items: Rectangle {
                         min-height: 40px; border-radius: 7px; background: Theme.s2;
@@ -842,7 +862,7 @@ export component SettingsView inherits VerticalLayout {
                         }
                     }
                     Text {
-                        text: "检查更新、启停服务、开机自启等会联网或修改系统的操作未在原生端提供。";
+                        text: "启停服务、开机自启等修改系统的操作未在原生端提供；应用内更新将联网下载安装包并校验后自动重启替换。";
                         font-size: 11px; color: Theme.tx2; wrap: word-wrap;
                     }
                 }

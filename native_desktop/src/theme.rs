@@ -79,6 +79,7 @@ pub struct Layout {
     pub dash_sources: Option<BTreeSet<String>>,
     pub dash_budget: Option<f64>,
     pub dash_prices: BTreeMap<String, crate::dashboard::ModelPrice>,
+    pub skipped_update_version: Option<String>,
     /// Preserves unrecognized top-level keys across saves.
     pub extra: serde_json::Map<String, Value>,
 }
@@ -93,6 +94,7 @@ impl Default for Layout {
             dash_sources: None,
             dash_budget: None,
             dash_prices: BTreeMap::new(),
+            skipped_update_version: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -111,8 +113,13 @@ impl Layout {
             if let Some(s) = &mut out.dash_sources { crate::dash_prefs::add_unseen(s, obj.get("dashSourcesSeen")); }
             if let Some(raw) = obj.get("dashBudget") { out.dash_budget = crate::dash_prefs::sanitize_budget(raw); }
             if let Some(raw) = obj.get("dashPrices") { out.dash_prices = crate::dash_prefs::sanitize_prices(raw); }
+            out.skipped_update_version = v["skippedUpdateVersion"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty() && s.len() <= 64)
+                .map(str::to_owned);
             for (k, val) in obj {
-                if !matches!(k.as_str(), "railCollapsed" | "groupsCollapsed" | "density" | "lastTheme" | "lastFontScale" | "dashSources" | "dashSourcesSeen" | "dashBudget" | "dashPrices") {
+                if !matches!(k.as_str(), "railCollapsed" | "groupsCollapsed" | "density" | "lastTheme" | "lastFontScale" | "dashSources" | "dashSourcesSeen" | "dashBudget" | "dashPrices" | "skippedUpdateVersion") {
                     out.extra.insert(k.clone(), val.clone());
                 }
             }
@@ -129,6 +136,9 @@ impl Layout {
         if let Some(sources) = &self.dash_sources { map.insert("dashSources".into(), json!(sources)); map.insert("dashSourcesSeen".into(), json!(crate::dash_prefs::default_sources())); }
         if let Some(budget) = self.dash_budget.filter(|b| b.is_finite() && *b > 0.0) { map.insert("dashBudget".into(), json!(budget)); }
         if !self.dash_prices.is_empty() { map.insert("dashPrices".into(), crate::dash_prefs::prices_to_json(&self.dash_prices)); }
+        if let Some(ver) = self.skipped_update_version.as_deref().map(str::trim).filter(|s| !s.is_empty()) {
+            map.insert("skippedUpdateVersion".into(), json!(ver));
+        }
         Value::Object(map)
     }
     pub fn load() -> Self {
@@ -162,9 +172,21 @@ mod tests {
         }
     }
     #[test] fn layout_round_trips_and_rejects_bad_values() {
-        let l = Layout { rail_collapsed: true, groups: ["ai".to_owned()].into(), density: 0.82, theme: "sepia".into(), font_scale: "1.4".into(), ..Default::default() };
-        assert_eq!(Layout::from_json(&l.to_json()), l);
-        assert_eq!(Layout::from_json(&json!({"density": 9, "lastTheme": "x", "lastFontScale": "2.5", "groupsCollapsed": 3})), Layout::default());
+        let l = Layout {
+            rail_collapsed: true,
+            groups: ["ai".to_owned()].into(),
+            density: 0.82,
+            theme: "sepia".into(),
+            font_scale: "1.4".into(),
+            skipped_update_version: Some("3.1.0".into()),
+            ..Default::default()
+        };
+        let encoded = l.to_json();
+        assert_eq!(encoded["skippedUpdateVersion"], "3.1.0");
+        let decoded = Layout::from_json(&encoded);
+        assert_eq!(decoded, l);
+        assert!(!decoded.extra.contains_key("skippedUpdateVersion"));
+        assert_eq!(Layout::from_json(&json!({"density": 9, "lastTheme": "x", "lastFontScale": "2.5", "groupsCollapsed": 3, "skippedUpdateVersion": "   "})), Layout::default());
         assert_eq!(Layout::default().font_scale, "1.25");
     }
 }
