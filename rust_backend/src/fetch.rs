@@ -23,19 +23,50 @@ impl Net {
     pub fn new(replay: Option<&Path>) -> Self {
         Self { replay: replay.map(|dir| Replay { dir: dir.into(), index: fs::read(dir.join("index.json")).ok().and_then(|b| serde_json::from_slice(&b).ok()).expect("no replay index") }) }
     }
+    fn replay_body(&self, r: &Replay, url: &str) -> Fetched<Vec<u8>> {
+        let page = &r.index["pages"][url];
+        if let Some(name) = page["file"].as_str() {
+            return fs::read(r.dir.join(name)).map_err(|e| e.to_string().into());
+        }
+        let status = page["status"].as_u64().map(|s| s as u32);
+        Err(Failed {
+            status,
+            retry_after: page["retry_after"].as_str().map(Into::into),
+            message: status.map_or_else(|| format!("not recorded: {url}"), |s| format!("HTTP Error {s}")),
+        })
+    }
     /// `_http_get`: the body of a 200 answer. `url` must already be percent encoded.
     pub fn get(&self, url: &str, timeout_s: u32) -> Fetched<Vec<u8>> { self.get_as(url, timeout_s, &[("User-Agent", AGENT), ("Accept", "*/*")]) }
     pub fn get_as(&self, url: &str, timeout_s: u32, headers: &[(&str, &str)]) -> Fetched<Vec<u8>> {
         if let Some(r) = &self.replay {
-            let page = &r.index["pages"][url];
-            if let Some(name) = page["file"].as_str() { return fs::read(r.dir.join(name)).map_err(|e| e.to_string().into()); }
-            let status = page["status"].as_u64().map(|s| s as u32);
-            return Err(Failed { status, retry_after: page["retry_after"].as_str().map(Into::into), message: status.map_or_else(|| format!("not recorded: {url}"), |s| format!("HTTP Error {s}")) });
+            return self.replay_body(r, url);
         }
         let request = https::Request { url, headers, body: None, timeout_ms: timeout_s as i32 * 1000, proxy: true };
         let answer = https::send_full(&request, LIMIT).map_err(|e| Failed::from(e.to_string()))?;
         if answer.status == 200 { return Ok(answer.body); }
         Err(Failed { status: Some(answer.status), message: format!("HTTP Error {}", answer.status), retry_after: answer.retry_after })
+    }
+    /// Sends a JSON POST request and returns the body on HTTP 200.
+    pub fn post_json(&self, url: &str, timeout_s: u32, headers: &[(&str, &str)], body: &[u8]) -> Fetched<Vec<u8>> {
+        if let Some(r) = &self.replay {
+            return self.replay_body(r, url);
+        }
+        let request = https::Request { url, headers, body: Some(body), timeout_ms: timeout_s as i32 * 1000, proxy: true };
+        let answer = https::send_full(&request, LIMIT).map_err(|e| Failed::from(e.to_string()))?;
+        if answer.status == 200 { return Ok(answer.body); }
+        Err(Failed { status: Some(answer.status), message: format!("HTTP Error {}", answer.status), retry_after: answer.retry_after })
+    }
+    /// Best-effort HEAD request returning one response header; errors are ignored as `None`.
+    pub fn head_header(&self, url: &str, timeout_s: u32, headers: &[(&str, &str)], header_name: &str) -> Option<String> {
+        if let Some(r) = &self.replay {
+            let hdrs = r.index["pages"][url]["headers"].as_object()?;
+            return hdrs.iter()
+                .find(|(k, _)| k.eq_ignore_ascii_case(header_name))
+                .and_then(|(_, v)| v.as_str())
+                .map(str::to_owned);
+        }
+        let request = https::Request { url, headers, body: None, timeout_ms: timeout_s as i32 * 1000, proxy: true };
+        https::open_method(&request, "HEAD").ok()?.custom_header(header_name)
     }
     /// The page as text; bytes that are not UTF-8 are replaced.
     pub fn text(&self, url: &str, timeout_s: u32) -> Fetched<String> { self.get(url, timeout_s).map(|b| String::from_utf8_lossy(&b).into_owned()) }

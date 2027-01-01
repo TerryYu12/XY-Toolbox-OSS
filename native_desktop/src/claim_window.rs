@@ -41,7 +41,7 @@ const LOADER: &[u8] = include_bytes!("../vendor/WebView2Loader.dll");
 const TITLE: &str = "Epic 周免领取";
 const STORE: &str = "https://store.epicgames.com/";
 
-pub struct Game { pub title: String, pub url: String }
+pub struct Game { pub title: String, pub url: String, pub official: bool }
 fn wide(s: &str) -> Vec<u16> { s.encode_utf16().chain([0]).collect() }
 fn wide_path(p: &Path) -> Vec<u16> { use std::os::windows::ffi::OsStrExt; p.as_os_str().encode_wide().chain([0]).collect() }
 fn fail<E: std::fmt::Debug>(what: &str) -> impl FnOnce(E) -> io::Error + '_ { move |e| io::Error::other(format!("{what}: {e:?}")) }
@@ -157,7 +157,32 @@ impl Browser {
         let seen = shared.clone();
         let mut token = 0;
         unsafe { view.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, _| { seen.loaded.set(true); Ok(()) })), &mut token) }.map_err(fail("events"))?;
+        Self::preset_cookies(&view, shared);
         Ok(view)
+    }
+    fn preset_cookies(view: &ICoreWebView2, shared: &Rc<Shared>) {
+        let cookies = [
+            json!({"name": "OptanonAlertBoxClosed", "value": "2020-01-01T00:00:00.000Z", "domain": ".epicgames.com", "path": "/", "secure": true, "sameSite": "Lax"}),
+            json!({"name": "HasAcceptedAgeGates", "value": "USK:9007199254740991,general:18,EPIC SUGGESTED RATING:18", "domain": "store.epicgames.com", "path": "/", "secure": true}),
+        ];
+        for params in cookies {
+            if shared.closed.get() { break; }
+            let got: Rc<RefCell<Option<()>>> = Rc::default();
+            let put = got.clone();
+            let ok = unsafe {
+                view.CallDevToolsProtocolMethod(
+                    &HSTRING::from("Network.setCookie"),
+                    &HSTRING::from(params.to_string()),
+                    &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, _| {
+                        *put.borrow_mut() = Some(());
+                        Ok(())
+                    })),
+                )
+            }.is_ok();
+            if ok {
+                pump(Duration::from_secs(2), || got.borrow().is_some() || shared.closed.get());
+            }
+        }
     }
     fn go(&self, url: &str, limit: Duration) {
         self.shared.loaded.set(false);
@@ -195,6 +220,7 @@ impl Page for Browser {
     fn wait(&self, time: Duration) { pump(time, || self.shared.closed.get()); }
     fn clock(&self) -> Duration { self.start.elapsed() }
     fn to_front(&self) { unsafe { ShowWindow(self.hwnd, SW_RESTORE); SetForegroundWindow(self.hwnd); } }
+    fn navigate(&self, url: &str) { self.go(url, Duration::from_secs(15)); }
 }
 impl Drop for Browser { fn drop(&mut self) { if !self.shared.closed.get() { unsafe { DestroyWindow(self.hwnd); } } } }
 
@@ -210,15 +236,23 @@ fn work(data: &Path, games: &[Game], hidden: bool, linger: Duration, status: &dy
             done(failed());
         }
         Ok(page) => {
+            let mut rate_limited = false;
             let results = games.iter().enumerate().map(|(i, g)| {
-                if !page.is_open() { return "failed".to_owned(); }
+                if !page.is_open() || rate_limited { return "failed".to_owned(); }
+                if i > 0 { page.wait(Duration::from_millis(1500)); }
                 status(i, "页面加载中");
                 page.go(&g.url, Duration::from_secs(15));
                 page.wait(Duration::from_secs(2)); // the page builds itself after loading
-                claim::drive(&page, &g.title, &|s| status(i, s)).to_owned()
+                let res = claim::drive(&page, &g.title, &g.url, g.official, &|s| status(i, s)).to_owned();
+                if res == "rate_limited" { rate_limited = true; }
+                res
             }).collect::<Vec<_>>();
-            let good = results.iter().filter(|r| *r != "failed").count();
-            claim::banner(&page, &format!("领取流程结束：成功 {good}/{}，窗口稍后自动关闭", games.len()), if good > 0 { claim::GREEN } else { claim::RED });
+            let good = results.iter().filter(|r| matches!(r.as_str(), "claimed" | "owned")).count();
+            if rate_limited {
+                claim::banner(&page, "检测到 Epic 24 小时领取限制，已中止后续领取", claim::RED);
+            } else {
+                claim::banner(&page, &format!("领取流程结束：成功 {good}/{}，窗口稍后自动关闭", games.len()), if good > 0 { claim::GREEN } else { claim::RED });
+            }
             done(results);
             page.wait(linger);
         }
@@ -272,12 +306,12 @@ mod tests {
             let _ = s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}", page.len()).as_bytes());
         });
         let dir = std::env::temp_dir().join(format!("xy-claim-{}", std::process::id()));
-        let games = ["free", "owned", "age", "refused"].map(|n| Game { title: n.into(), url: format!("{base}/{n}") });
+        let games = ["free", "owned", "age", "refused"].map(|n| Game { title: n.into(), url: format!("{base}/{n}"), official: true });
         let (results, seen) = (Rc::new(RefCell::new(vec![])), RefCell::new(vec![]));
         let put = results.clone();
         work(&dir, &games, true, Duration::from_millis(100), &|i, s| seen.borrow_mut().push((i, s.to_owned())), Box::new(move |r| *put.borrow_mut() = r));
         println!("{seen:?}");
-        assert_eq!(*results.borrow(), ["claimed", "owned", "owned", "failed"]);
+        assert_eq!(*results.borrow(), ["claimed", "owned", "owned", "skip_region"]);
         assert!(seen.borrow().contains(&(0, "订单确认中".to_owned())));
         // The browser lets go of its files a moment after the window is gone. The loader next to them stays loaded in this process.
         let profile = dir.join("runtime").join("webview_profile");

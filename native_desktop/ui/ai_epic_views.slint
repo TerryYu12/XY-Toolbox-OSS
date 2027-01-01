@@ -21,7 +21,13 @@ export struct CompareDimRow {
 export struct RadarAxis { x: float, y: float, label: string, grade: string, value: string, align-mode: int, grade-level: int }
 export struct RadarLegendItem { slot: int, name: string, color-idx: int, active: bool, summary: string }
 export struct RadarDimBadge { label: string, grade: string, value: string, grade-level: int }
-export struct EpicGameCard { key: string, title: string, badge: string, subtitle: string, status: string, claimed: bool, claimable: bool, has-url: bool, detail: string, days: string, hours: string, mins: string, has-countdown: bool }
+export struct EpicGameCard {
+    key: string, title: string, badge: string, subtitle: string, status: string,
+    claimed: bool, claimable: bool, retryable: bool, has-url: bool, detail: string,
+    days: string, hours: string, mins: string, has-countdown: bool,
+    category: string, category-label: string, original-price: string,
+    region-hint: bool, opt-out: bool, skip-reason: string,
+}
 export struct EpicUpcomingItem { key: string, title: string, period: string, sub: string, detail: string, empty: bool }
 export struct EpicHistoryItem { key: string, title: string, meta: string, detail: string }
 export struct SimpleEntryRef { key: string, title: string, sub: string, badge: string, rank: int, detail: string }
@@ -91,7 +97,21 @@ export global AiEpicState {
     in property <[EpicUpcomingItem]> epic-upcoming;
     in property <[EpicHistoryItem]> epic-history;
     in property <int> epic-history-count: 0;
+    in-out property <int> epic-category: 0;
+    in property <[EpicGameCard]> epic-list;
+    in property <int> epic-count-all: 0;
+    in property <int> epic-count-weekly: 0;
+    in property <int> epic-count-mobile: 0;
+    in property <int> epic-count-dlc: 0;
+    in property <int> epic-count-sale: 0;
+    in property <int> epic-filtered-claimable: 0;
+    in property <bool> epic-can-batch-optout: false;
+    in property <bool> epic-can-batch-restore: false;
+    in property <string> epic-source-notice;
     callback select-epic-game(string);
+    callback select-epic-category(int);
+    callback toggle-epic-optout(string, bool);
+    callback batch-epic-optout(bool);
 }
 
 component ActionPill inherits Rectangle {
@@ -1305,7 +1325,7 @@ export component EpicView inherits Rectangle {
                     checked <=> root.auto-confirmed;
                 }
                 ActionPill {
-                    text: root.epic-auto < 0 ? "自动领取未知" : root.epic-auto == 1 ? "✓ 自动领取已开启（点击关闭）" : "开启自动领取";
+                    text: root.epic-auto < 0 ? "自动领取未知" : root.epic-auto == 1 ? "已开启自动领取（点击关闭）" : "开启自动领取";
                     compact: true; outlined: root.epic-auto != 1; accent: root.epic-auto == 1;
                     enabled: !root.busy && !root.epic-running && (root.epic-auto == 1 || (root.epic-auto == 0 && root.auto-confirmed));
                     clicked => { root.epic-action("@auto"); }
@@ -1315,6 +1335,14 @@ export component EpicView inherits Rectangle {
                     color: Theme.tx2; font-size: 12px; horizontal-stretch: 1; vertical-alignment: center; overflow: elide;
                 }
                 ActionPill { text: root.busy ? "检测中" : "立即检测"; compact: true; outlined: true; enabled: !root.busy && !root.epic-running; clicked => { root.epic-action(""); } }
+            }
+
+            if AiEpicState.epic-source-notice != "": Rectangle {
+                border-radius: 10px; background: Theme.s2; border-width: 1px; border-color: Theme.hair;
+                HorizontalLayout {
+                    padding-left: 12px; padding-right: 12px; padding-top: 7px; padding-bottom: 7px; spacing: 8px;
+                    Text { text: "提示：" + AiEpicState.epic-source-notice; color: Theme.tx2; font-size: 11.5px; wrap: word-wrap; horizontal-stretch: 1; }
+                }
             }
 
             // Hero Showcase Cards (2:1 or full width)
@@ -1386,6 +1414,14 @@ export component EpicView inherits Rectangle {
                 if AiEpicState.epic-has-second: Rectangle {
                     horizontal-stretch: 1; min-width: 0px; height: 204px;
                     border-radius: 18px; background: #3E4A5A; clip: true;
+                    if AiEpicState.epic-second.has-url: Rectangle {
+                        x: 16px; y: 12px; height: 26px; width: 78px; border-radius: 8px; background: rgba(31,26,21,0.72);
+                        Text { text: "商店详情 ↗"; color: #F5EEE3; font-size: 11px; horizontal-alignment: center; vertical-alignment: center; }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { AiEpicState.select-epic-game(AiEpicState.epic-second.key); root.open-link(); }
+                        }
+                    }
                     Rectangle {
                         x: 0px; y: parent.height - 112px; width: parent.width; height: 112px;
                         background: rgba(31, 26, 21, 0.88);
@@ -1406,7 +1442,7 @@ export component EpicView inherits Rectangle {
                 }
             }
 
-            if AiEpicState.epic-has-hero && (AiEpicState.epic-hero.claimable || AiEpicState.epic-second.claimable) && !root.epic-running: Rectangle {
+            if ((AiEpicState.epic-has-hero && (AiEpicState.epic-hero.claimable || AiEpicState.epic-second.claimable)) || AiEpicState.epic-filtered-claimable > 0 || root.epic-count > 0) && !root.epic-running: Rectangle {
                 border-radius: 12px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
                 HorizontalLayout {
                     padding-left: 14px; padding-right: 14px; padding-top: 8px; padding-bottom: 8px; spacing: 10px;
@@ -1428,8 +1464,8 @@ export component EpicView inherits Rectangle {
                             root.epic-action(AiEpicState.epic-second.key);
                         }
                     }
-                    if root.epic-count > 1: ActionPill {
-                        text: "领取全部 (" + root.epic-count + ")"; compact: true; outlined: true;
+                    if AiEpicState.epic-filtered-claimable > 0: ActionPill {
+                        text: "领取全部 (" + AiEpicState.epic-filtered-claimable + ")"; compact: true; outlined: true;
                         enabled: !root.busy && root.claim-confirmed;
                         clicked => { root.epic-action("@all"); }
                     }
@@ -1441,6 +1477,118 @@ export component EpicView inherits Rectangle {
                 VerticalLayout {
                     padding: 10px;
                     Text { text: root.epic-progress; color: Theme.tx; font-size: 12.5px; wrap: word-wrap; }
+                }
+            }
+
+            // Category Filter & Full Giveaway List
+            VerticalLayout {
+                spacing: 10px;
+                HorizontalLayout {
+                    spacing: 8px;
+                    Text { text: "限免清单"; color: Theme.tx; font-size: 16px; font-weight: 800; vertical-alignment: center; }
+                    Rectangle { horizontal-stretch: 1; }
+                    ActionPill {
+                        text: "本页全不领"; compact: true; outlined: true;
+                        enabled: !root.busy && !root.epic-running && AiEpicState.epic-can-batch-optout;
+                        clicked => { AiEpicState.batch-epic-optout(true); }
+                    }
+                    ActionPill {
+                        text: "本页全恢复"; compact: true; outlined: true;
+                        enabled: !root.busy && !root.epic-running && AiEpicState.epic-can-batch-restore;
+                        clicked => { AiEpicState.batch-epic-optout(false); }
+                    }
+                }
+                HorizontalLayout {
+                    spacing: 7px;
+                    ActionPill { text: "全部 (" + AiEpicState.epic-count-all + ")"; compact: true; accent: AiEpicState.epic-category == 0; outlined: AiEpicState.epic-category != 0; clicked => { AiEpicState.select-epic-category(0); } }
+                    ActionPill { text: "官方周免 (" + AiEpicState.epic-count-weekly + ")"; compact: true; accent: AiEpicState.epic-category == 1; outlined: AiEpicState.epic-category != 1; clicked => { AiEpicState.select-epic-category(1); } }
+                    ActionPill { text: "手游限免 (" + AiEpicState.epic-count-mobile + ")"; compact: true; accent: AiEpicState.epic-category == 2; outlined: AiEpicState.epic-category != 2; clicked => { AiEpicState.select-epic-category(2); } }
+                    ActionPill { text: "礼包·DLC (" + AiEpicState.epic-count-dlc + ")"; compact: true; accent: AiEpicState.epic-category == 3; outlined: AiEpicState.epic-category != 3; clicked => { AiEpicState.select-epic-category(3); } }
+                    ActionPill { text: "发行商限免 (" + AiEpicState.epic-count-sale + ")"; compact: true; accent: AiEpicState.epic-category == 4; outlined: AiEpicState.epic-category != 4; clicked => { AiEpicState.select-epic-category(4); } }
+                    Rectangle { horizontal-stretch: 1; }
+                }
+                Rectangle {
+                    border-radius: 14px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
+                    VerticalLayout {
+                        padding: 10px; spacing: 6px;
+                        if AiEpicState.epic-list.length == 0: Text {
+                            text: "当前分类暂无免费条目"; color: Theme.tx2; font-size: 13px; height: 42px;
+                            horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        for item in AiEpicState.epic-list: Rectangle {
+                            min-height: 52px; border-radius: 10px; background: Theme.s2;
+                            opacity: item.opt-out && !item.claimed ? 0.65 : 1.0;
+                            HorizontalLayout {
+                                padding-left: 12px; padding-right: 12px; padding-top: 8px; padding-bottom: 8px; spacing: 10px;
+                                VerticalLayout {
+                                    horizontal-stretch: 1; min-width: 0px; spacing: 3px; alignment: center;
+                                    HorizontalLayout {
+                                        spacing: 6px;
+                                        Rectangle {
+                                            height: 19px; width: cat-lbl.preferred-width + 12px; border-radius: 5px;
+                                            background: Theme.acc-soft;
+                                            cat-lbl := Text {
+                                                text: item.category-label; color: Theme.acc-tx; font-size: 10.5px; font-weight: 700;
+                                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                                            }
+                                        }
+                                        Text {
+                                            text: item.title; color: Theme.tx; font-size: 13px; font-weight: 700;
+                                            vertical-alignment: center; horizontal-stretch: 1; min-width: 0px; overflow: elide;
+                                        }
+                                        if item.original-price != "": Text {
+                                            text: "原价 " + item.original-price; color: Theme.tx2; font-size: 11px; vertical-alignment: center;
+                                        }
+                                        if item.region-hint: Rectangle {
+                                            height: 19px; width: rh-lbl.preferred-width + 10px; border-radius: 5px;
+                                            background: Theme.s3; border-width: 1px; border-color: Theme.hair;
+                                            rh-lbl := Text {
+                                                text: "国区可能不可领"; color: Theme.tx2; font-size: 10px;
+                                                width: parent.width; height: parent.height; horizontal-alignment: center; vertical-alignment: center;
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: item.skip-reason != "" ? item.skip-reason : item.subtitle;
+                                        color: Theme.tx2; font-size: 11px; overflow: elide;
+                                    }
+                                }
+                                Text {
+                                    text: item.status;
+                                    color: item.claimed ? Theme.ok : (item.opt-out ? Theme.tx2 : Theme.acc-tx);
+                                    font-size: 11.5px; font-weight: 700; vertical-alignment: center;
+                                }
+                                if !item.claimed: ActionPill {
+                                    text: item.opt-out ? "恢复领取" : "跳过";
+                                    compact: true; outlined: !item.opt-out; accent: false;
+                                    enabled: !root.busy && !root.epic-running;
+                                    clicked => { AiEpicState.toggle-epic-optout(item.key, !item.opt-out); }
+                                }
+                                if item.claimable && !root.epic-running: ActionPill {
+                                    text: item.status == "可重试" ? "重试" : "领取";
+                                    compact: true; accent: true;
+                                    enabled: !root.busy && root.claim-confirmed;
+                                    clicked => {
+                                        AiEpicState.select-epic-game(item.key);
+                                        root.epic-action(item.key);
+                                    }
+                                }
+                                if item.retryable && !root.epic-running: ActionPill {
+                                    text: "重试";
+                                    compact: true; outlined: true;
+                                    enabled: !root.busy && root.claim-confirmed;
+                                    clicked => {
+                                        AiEpicState.select-epic-game(item.key);
+                                        root.epic-action(item.key);
+                                    }
+                                }
+                                if item.has-url: ActionPill {
+                                    text: "详情 ↗"; compact: true; outlined: true;
+                                    clicked => { AiEpicState.select-epic-game(item.key); root.open-link(); }
+                                }
+                            }
+                        }
+                    }
                 }
             }
 

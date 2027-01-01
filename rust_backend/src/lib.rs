@@ -78,7 +78,7 @@ impl App {
         if matches!((method, path), ("GET" | "POST", "/api/hotkeys" | "/api/popup/scale" | "/api/window/show")) { return self.desktop.is_some(); }
         if matches!((method, path), ("GET", "/api/clipboard/history") | ("POST", "/api/clipboard/action")) { return self.clipboard.is_some(); }
         if matches!((method, path), ("POST", "/api/ai/news/refresh" | "/api/ai/rankings/refresh") | ("GET", "/api/ai/rankings/refresh/status")) { return self.refresh.is_some(); }
-        if matches!((method, path), ("GET", "/api/games/epic") | ("POST", "/api/games/epic/refresh" | "/api/games/epic/claim" | "/api/games/epic/auto")) { return self.epic.is_some(); }
+        if matches!((method, path), ("GET", "/api/games/epic") | ("POST", "/api/games/epic/refresh" | "/api/games/epic/claim" | "/api/games/epic/auto" | "/api/games/epic/optout")) { return self.epic.is_some(); }
         matches!((method, path), ("GET" | "POST", "/api/appearance" | "/api/appearance/scalars" | "/api/quota/config") | ("GET", "/api/translate/local/status") | ("POST", "/api/translate/local/select" | "/api/translate/local/toggle" | "/api/translate/local/pick" | "/api/translate/local/runtime/install" | "/api/translate/local/model/download" | "/api/translate/local/download/cancel" | "/api/translate/local/model/delete") | ("GET" | "POST", "/api/translate/config") | ("POST", "/api/translate") | ("GET", "/api/ai/image" | "/api/ai/news" | "/api/ai/briefings" | "/api/ai/rankings" | "/api/ai/models" | "/api/modules/state" | "/api/agent-monitor/state" | "/api/quota/overview"
             | "/api/stats/health" | "/api/stats/insight" | "/api/stats/summary" | "/api/stats/agents" | "/api/stats/models" | "/api/stats/daily" | "/api/stats/model-sources" | "/api/stats/pulse" | "/api/stats/rate-series" | "/api/stats/daily-heatmap" | "/api/weather" | "/api/sysmon" | "/api/webui/version") | ("OPTIONS", _))
     }
@@ -252,6 +252,22 @@ impl App {
                     "/api/games/epic" => epic.state(),
                     "/api/games/epic/refresh" => epic.refresh(true),
                     "/api/games/epic/auto" => epic.set_auto(py::truthy(&body.object()["enabled"])),
+                    "/api/games/epic/optout" => {
+                        let obj = body.object();
+                        let opt_out = py::truthy(&obj["optOut"]);
+                        let mut ids: Vec<String> = obj["offerIds"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .filter_map(|v| v.as_str().map(str::to_owned))
+                            .collect();
+                        if ids.is_empty() {
+                            if let Some(one) = obj["offerId"].as_str() {
+                                ids.push(one.to_owned());
+                            }
+                        }
+                        epic.set_opt_out(&ids, opt_out)
+                    }
                     _ => epic.claim(body.object()["offerIds"].as_array().map(Vec::as_slice), false),
                 })
             }

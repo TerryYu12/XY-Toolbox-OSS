@@ -1190,9 +1190,48 @@ fn epic_period_line(detail: &str) -> String {
     }
 }
 
+fn metric_val(e: &Entry, key: &str) -> String {
+    e.metrics
+        .iter()
+        .find(|m| m.key == key)
+        .map(|m| m.value.to_string())
+        .unwrap_or_default()
+}
+
+fn epic_category_label(cat: &str) -> &'static str {
+    match cat {
+        "mobile" => "手游限免",
+        "dlc" => "礼包·DLC",
+        "sale" => "发行商限免",
+        _ => "官方周免",
+    }
+}
+
+fn epic_matches_category(cat: &str, filter: i32) -> bool {
+    match filter {
+        1 => cat.is_empty() || cat == "weekly",
+        2 => cat == "mobile",
+        3 => cat == "dlc",
+        4 => cat == "sale",
+        _ => true,
+    }
+}
+
 fn build_epic_card(e: &Entry, now_secs: i64) -> EpicGameCard {
     let claimed = e.badge == "已入库";
-    let claimable = e.sub == "当前免费" && matches!(e.badge.as_str(), "待领取" | "可重试");
+    let category = {
+        let c = metric_val(e, "category");
+        if c.is_empty() { "weekly".to_owned() } else { c }
+    };
+    let cat_label = epic_category_label(&category);
+    let original_price = metric_val(e, "original_price");
+    let region_hint = metric_val(e, "region_hint") == "1";
+    let opt_out = metric_val(e, "opt_out") == "1";
+    let skip_reason = metric_val(e, "skip_reason");
+    let raw_status = metric_val(e, "raw_status");
+    let claimable = e.sub == "当前免费" && !opt_out && matches!(e.badge.as_str(), "待领取" | "可重试");
+    let retryable = !claimed && !opt_out && !claimable
+        && matches!(raw_status.as_str(), "skip_base" | "skip_region" | "skip_priced" | "abort_price");
     let has_url = e.metrics.iter().any(|m| m.key == "url" && !m.value.is_empty());
     let countdown = parse_epic_end_countdown(&e.detail, now_secs);
     let (days, hours, mins, has_cd) = match countdown {
@@ -1202,17 +1241,85 @@ fn build_epic_card(e: &Entry, now_secs: i64) -> EpicGameCard {
     EpicGameCard {
         key: e.key.clone(),
         title: e.title.clone(),
-        badge: if claimed { "已领取".into() } else { "本周免费".into() },
+        badge: if claimed { "已领取".into() } else { cat_label.into() },
         subtitle: epic_period_line(&e.detail).into(),
         status: e.badge.clone(),
         claimed,
         claimable,
+        retryable,
         has_url,
         detail: e.detail.clone(),
         days: days.into(),
         hours: hours.into(),
         mins: mins.into(),
         has_countdown: has_cd,
+        category: category.into(),
+        category_label: cat_label.into(),
+        original_price: original_price.into(),
+        region_hint,
+        opt_out,
+        skip_reason: skip_reason.into(),
+    }
+}
+
+struct EpicListSummary {
+    hero: Option<EpicGameCard>,
+    second: Option<EpicGameCard>,
+    list: Vec<EpicGameCard>,
+    count_all: i32,
+    count_weekly: i32,
+    count_mobile: i32,
+    count_dlc: i32,
+    count_sale: i32,
+    filtered_claimable: i32,
+    can_batch_optout: bool,
+    can_batch_restore: bool,
+}
+
+fn build_epic_list_view(all_rows: &[Entry], cat_filter: i32, now_secs: i64) -> EpicListSummary {
+    let current: Vec<&Entry> = all_rows
+        .iter()
+        .filter(|e| e.sub.starts_with("当前免费"))
+        .collect();
+    let weekly: Vec<&Entry> = current
+        .iter()
+        .copied()
+        .filter(|e| {
+            let c = metric_val(e, "category");
+            c.is_empty() || c == "weekly"
+        })
+        .collect();
+    let hero_pool = if weekly.is_empty() { &current } else { &weekly };
+    let hero = hero_pool.first().map(|e| build_epic_card(e, now_secs));
+    let second = hero_pool.get(1).map(|e| build_epic_card(e, now_secs));
+
+    let all_cards: Vec<EpicGameCard> = current.iter().map(|e| build_epic_card(e, now_secs)).collect();
+    let count_all = all_cards.len() as i32;
+    let count_weekly = all_cards.iter().filter(|c| c.category == "weekly").count() as i32;
+    let count_mobile = all_cards.iter().filter(|c| c.category == "mobile").count() as i32;
+    let count_dlc = all_cards.iter().filter(|c| c.category == "dlc").count() as i32;
+    let count_sale = all_cards.iter().filter(|c| c.category == "sale").count() as i32;
+
+    let list: Vec<EpicGameCard> = all_cards
+        .into_iter()
+        .filter(|c| epic_matches_category(c.category.as_str(), cat_filter))
+        .collect();
+    let filtered_claimable = list.iter().filter(|c| c.claimable).count() as i32;
+    let can_batch_optout = list.iter().any(|c| !c.claimed && !c.opt_out);
+    let can_batch_restore = list.iter().any(|c| !c.claimed && c.opt_out);
+
+    EpicListSummary {
+        hero,
+        second,
+        list,
+        count_all,
+        count_weekly,
+        count_mobile,
+        count_dlc,
+        count_sale,
+        filtered_claimable,
+        can_batch_optout,
+        can_batch_restore,
     }
 }
 
@@ -1223,25 +1330,31 @@ pub fn sync_epic(ui: &MainWindow) {
     let ae = AiEpicState::get(ui);
     let now = now_unix_secs();
     let all_rows: Vec<Entry> = ui.get_epic_rows().iter().collect();
+    let view = build_epic_list_view(&all_rows, ae.get_epic_category(), now);
 
-    let current: Vec<&Entry> = all_rows
-        .iter()
-        .filter(|e| e.sub.starts_with("当前免费"))
-        .collect();
-    if let Some(first) = current.first() {
+    if let Some(first) = view.hero {
         ae.set_epic_has_hero(true);
-        ae.set_epic_hero(build_epic_card(first, now));
+        ae.set_epic_hero(first);
     } else {
         ae.set_epic_has_hero(false);
         ae.set_epic_hero(EpicGameCard::default());
     }
-    if let Some(second) = current.get(1) {
+    if let Some(second) = view.second {
         ae.set_epic_has_second(true);
-        ae.set_epic_second(build_epic_card(second, now));
+        ae.set_epic_second(second);
     } else {
         ae.set_epic_has_second(false);
         ae.set_epic_second(EpicGameCard::default());
     }
+    ae.set_epic_count_all(view.count_all);
+    ae.set_epic_count_weekly(view.count_weekly);
+    ae.set_epic_count_mobile(view.count_mobile);
+    ae.set_epic_count_dlc(view.count_dlc);
+    ae.set_epic_count_sale(view.count_sale);
+    ae.set_epic_filtered_claimable(view.filtered_claimable);
+    ae.set_epic_can_batch_optout(view.can_batch_optout);
+    ae.set_epic_can_batch_restore(view.can_batch_restore);
+    ae.set_epic_list(view.list.as_slice().into());
 
     let mut upcoming: Vec<EpicUpcomingItem> = all_rows
         .iter()
@@ -1440,5 +1553,52 @@ mod tests {
         assert!(dim_rows[0].best_a);
         assert_eq!(dim_rows[0].val_d.as_str(), "80%");
         assert_eq!(dim_rows[0].val_e.as_str(), "75%");
+    }
+
+    #[test]
+    fn epic_category_counts_filtering_and_batch_flags_work() {
+        let meta = |k: &str, v: &str| CompareDatum {
+            key: k.into(), label: Default::default(), unit: Default::default(), value: v.into(), preference: 0, order: 0,
+        };
+        let rows = vec![
+            Entry {
+                key: "w1".into(), title: "Weekly".into(), sub: "当前免费".into(), badge: "待领取".into(),
+                metrics: [meta("category", "weekly"), meta("opt_out", "0")].as_slice().into(),
+                ..Default::default()
+            },
+            Entry {
+                key: "s1".into(), title: "Sale".into(), sub: "当前免费 · 不可领取".into(), badge: "已跳过".into(),
+                metrics: [meta("category", "sale"), meta("opt_out", "1"), meta("original_price", "¥68"), meta("region_hint", "1")].as_slice().into(),
+                ..Default::default()
+            },
+            Entry {
+                key: "m1".into(), title: "Mobile".into(), sub: "当前免费 · 不可领取".into(), badge: "已入库".into(),
+                metrics: [meta("category", "mobile"), meta("opt_out", "0")].as_slice().into(),
+                ..Default::default()
+            },
+            Entry {
+                key: "d1".into(), title: "DLC".into(), sub: "当前免费 · 不可领取".into(), badge: "需本体".into(),
+                metrics: [meta("category", "dlc"), meta("opt_out", "0"), meta("raw_status", "skip_base"), meta("skip_reason", "需要先拥有基础游戏")].as_slice().into(),
+                ..Default::default()
+            },
+        ];
+
+        let all_view = build_epic_list_view(&rows, 0, 0);
+        assert_eq!((all_view.count_all, all_view.count_weekly, all_view.count_mobile, all_view.count_dlc, all_view.count_sale), (4, 1, 1, 1, 1));
+        assert_eq!(all_view.filtered_claimable, 1);
+        assert!(all_view.can_batch_optout);
+        assert!(all_view.can_batch_restore);
+        assert_eq!(all_view.hero.unwrap().key.as_str(), "w1");
+        let dlc_card = all_view.list.iter().find(|c| c.key == "d1").unwrap();
+        assert!(!dlc_card.claimable && dlc_card.retryable);
+        assert_eq!(dlc_card.skip_reason.as_str(), "需要先拥有基础游戏");
+
+        let sale_view = build_epic_list_view(&rows, 4, 0);
+        assert_eq!(sale_view.list.len(), 1);
+        assert_eq!(sale_view.list[0].original_price.as_str(), "¥68");
+        assert!(sale_view.list[0].region_hint);
+        assert!(sale_view.list[0].opt_out);
+        assert!(!sale_view.can_batch_optout);
+        assert!(sale_view.can_batch_restore);
     }
 }

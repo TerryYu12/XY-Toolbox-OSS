@@ -265,6 +265,7 @@ cargo run --release --manifest-path rust_backend\Cargo.toml --bin package_oss_zi
 | [CopyTranslator](https://github.com/CopyTranslator/CopyTranslator) | 剪贴板监听翻译设计模式借鉴 |
 | [NaHSIT/Antigravity-Usage](https://github.com/NaHSIT/Antigravity-Usage) | Antigravity 配额查询方法参照（见 `rust_backend/src/antigravity_switcher.rs`） |
 | [change-42-yhmm/quota-float](https://github.com/change-42-yhmm/quota-float) | Codex/Claude 额度查询协议参照（wham/usage、oauth/usage 端点与凭据解析，见 `rust_backend/src/quota.rs`） |
+| [spin311/epic-free-games-claim](https://github.com/spin311/epic-free-games-claim)（GPL-3.0） / [siajdfvty/EpicAutoClaim](https://github.com/siajdfvty/EpicAutoClaim)（AGPL-3.0） / [vogler/free-games-claimer](https://github.com/vogler/free-games-claimer)（AGPL-3.0） | 仅在公开信息层面参考 Epic 公开接口用法、0 元结算校验、CTA 拥有状态隔离与换页 slug 对齐思路，未采用其代码（纯 Rust 洁净重实现于 `rust_backend/src/epic.rs`、`native_desktop/src/claim.rs`） |
 
 完整依赖版本见 `native_desktop/Cargo.lock` 与 `rust_backend/Cargo.lock`。
 

@@ -523,7 +523,12 @@ fn fixture(page: services::Page) -> serde_json::Value {
                 {"name":"示例 C","org":"DeepSeek","cap":{"reasoning":80,"frontiercode":61.0,"hle":34.0,"lcr":79,"omni":72,"briefcase":1410},"intelligence":74,"price_in":0,"speed":68.0,"ttft":0.4,"context":128000,"open_weights":true,"reasoning":false}
             ]
         }),
-        services::Page::Epic=>json!({"auto":false,"lastCheck":"2026-12-24 09:00","current":[{"title":"演示游戏","id":"fixture-epic","status":"unclaimed","start":"12 月 24 日","end":"12 月 31 日","url":"https://store.epicgames.com/"}],"upcoming":[{"id":"soon","title":"星海之旅","start":"12 月 31 日"}],"history":[{"title":"远山","offerId":"old","claimedAt":"12 月 17 日","method":"手动"}]}),
+        services::Page::Epic=>json!({"auto":false,"lastCheck":"2026-12-24 09:00","current":[
+            {"title":"演示游戏","id":"fixture-epic","status":"unclaimed","category":"weekly","source":"weekly","start":"12 月 24 日","end":"12 月 31 日","url":"https://store.epicgames.com/"},
+            {"title":"手游限免示例（Android）","id":"mobile:demo-mob","status":"claimed","category":"mobile","source":"mobile","start":"12 月 24 日","end":"12 月 31 日","url":"https://store.epicgames.com/"},
+            {"title":"节日扩展包示例","id":"sale:demo-dlc","status":"skip_base","category":"dlc","source":"sale","originalPrice":"¥18","skipReason":"需要先拥有基础游戏","start":"12 月 24 日","end":"12 月 31 日","url":"https://store.epicgames.com/"},
+            {"title":"折扣特惠示例","id":"sale:demo-sale","status":"unclaimed","category":"sale","source":"sale","originalPrice":"¥68","regionHint":true,"start":"12 月 24 日","end":"12 月 31 日","url":"https://store.epicgames.com/"}
+        ],"upcoming":[{"id":"soon","title":"星海之旅","start":"12 月 31 日"}],"history":[{"title":"远山","offerId":"old","claimedAt":"12 月 17 日","method":"手动"}]}),
         services::Page::Clipboard=>json!({"enabled":true,"items":[{"id":1,"text":"演示剪贴板，不读取系统数据"},{"id":2,"text":"本机历史筛选样例","truncated":true}]}),
         services::Page::Drives=>json!({"drives":[{"drive":"D:","label":"演示磁盘","total":85899345920_u64,"free":42949672960_u64},{"drive":"E:","label":"容量未知样例"}]}),
         services::Page::Settings=>json!({"ok":true,"exists":false,"editable":true,"config":{"theme":"dark","fontFamily":"default","fontScale":"1","cardOpacity":100}}),
@@ -1952,14 +1957,23 @@ fn main() -> Result<(), slint::PlatformError> {
             u.set_tool_confirm(false);u.set_tool_preview(false);u.set_busy(true);u.set_panel_status("只读扫描中".into());
         }
     } });
-    let w=ui.as_weak(); let epic_tx=tx.clone(); ui.on_epic_action(move |id| { if let Some(u)=w.upgrade(){
+    let w=ui.as_weak(); let epic_tx=tx.clone(); let epic_opt_tx=tx.clone(); let epic_batch_tx=tx.clone(); ui.on_epic_action(move |id| { if let Some(u)=w.upgrade(){
         if u.get_page()!=6 || u.get_busy() || u.get_epic_running(){return;}
+        let ae=AiEpicState::get(&u);
         let action=match id.as_str(){
             ""=>pages::Epic::Refresh,
             "@auto" if u.get_epic_auto()==1 || (u.get_epic_auto()==0 && u.get_auto_confirmed())=>pages::Epic::Auto(u.get_epic_auto()==0),
-            "@all" if u.get_epic_tab()==0 && u.get_claim_confirmed() && u.get_epic_count()>0=>
-                pages::Epic::Claim(u.get_panel_rows().iter().filter(|r|r.sub=="当前免费").map(|r|r.key.to_string()).collect()),
-            _ if u.get_claim_confirmed() && u.get_epic_count()>0 && u.get_panel_subtitle()=="当前免费" && id==u.get_panel_key()=>pages::Epic::Claim(vec![id.to_string()]),
+            "@all" if u.get_epic_tab()==0 && u.get_claim_confirmed() && (u.get_epic_count()>0 || ae.get_epic_filtered_claimable()>0)=>{
+                let mut ids:Vec<String>=ae.get_epic_list().iter().filter(|c|c.claimable).map(|c|c.key.to_string()).collect();
+                if ids.is_empty() {
+                    ids=u.get_panel_rows().iter().filter(|r|r.sub=="当前免费").map(|r|r.key.to_string()).collect();
+                }
+                pages::Epic::Claim(ids)
+            }
+            _ if u.get_claim_confirmed() && id==u.get_panel_key() && u.get_panel_subtitle().starts_with("当前免费") && (
+                (u.get_panel_subtitle()=="当前免费" && u.get_epic_count()>0)
+                || ae.get_epic_list().iter().any(|c|c.key==id && (c.claimable || c.retryable))
+            )=>pages::Epic::Claim(vec![id.to_string()]),
             _=>return
         };
         if epic_tx.send((u.get_view_revision(),Task::Epic(action))).is_ok(){
@@ -2166,6 +2180,29 @@ fn main() -> Result<(), slint::PlatformError> {
     let w=ui.as_weak(); ae.on_select_epic_game(move |key|{if let Some(u)=w.upgrade(){
         if let Some(row)=u.get_epic_rows().iter().chain(u.get_panel_rows().iter()).find(|r|r.key==key){
             u.invoke_select_row(row.key,row.title,row.sub,row.detail);
+        }
+    }});
+    let w=ui.as_weak(); ae.on_select_epic_category(move |cat|{if let Some(u)=w.upgrade(){
+        if u.get_page()==6 {
+            AiEpicState::get(&u).set_epic_category(cat);
+            ai_epic::sync_epic(&u);
+        }
+    }});
+    let w=ui.as_weak(); ae.on_toggle_epic_optout(move |key,opt_out|{if let Some(u)=w.upgrade(){
+        if u.get_page()!=6 || u.get_busy() || u.get_epic_running(){return;}
+        if epic_opt_tx.send((u.get_view_revision(),Task::Epic(pages::Epic::OptOut(vec![key.to_string()],opt_out)))).is_ok(){
+            u.set_busy(true);
+        }
+    }});
+    let w=ui.as_weak(); ae.on_batch_epic_optout(move |opt_out|{if let Some(u)=w.upgrade(){
+        if u.get_page()!=6 || u.get_busy() || u.get_epic_running(){return;}
+        let ids:Vec<String>=AiEpicState::get(&u).get_epic_list().iter()
+            .filter(|c|!c.claimed && c.opt_out!=opt_out)
+            .map(|c|c.key.to_string())
+            .collect();
+        if ids.is_empty(){return;}
+        if epic_batch_tx.send((u.get_view_revision(),Task::Epic(pages::Epic::OptOut(ids,opt_out)))).is_ok(){
+            u.set_busy(true);
         }
     }});
     // Remember the last theme so the next start does not flash the default one.

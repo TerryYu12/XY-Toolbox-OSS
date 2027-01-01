@@ -145,12 +145,36 @@ impl Page {
                 for (items,label) in [(rows(&data["current"])?,"当前免费"),(rows(&data["upcoming"])?,"即将上线")] {
                     for item in items {
                         let state=value(item,&["status"]);
-                        let claimable=label=="当前免费" && matches!(state.as_str(),"unclaimed"|"attempted") && epic_claim_request(&value(item,&["id"])).is_ok();
+                        let opt_out=item["optOut"].as_bool().unwrap_or(false);
+                        let claimable=label=="当前免费" && matches!(state.as_str(),"unclaimed"|"attempted") && !opt_out && epic_claim_request(&value(item,&["id"])).is_ok();
                         let caption=if label=="当前免费" && !claimable{"当前免费 · 不可领取"}else{label};
-                        push(&mut out,item,["title","name"],caption.into(),match state.as_str() {
-                            "claimed"=>"已入库", "attempted"=>"可重试", "unclaimed"=>"待领取", _ if label=="即将上线"=>"预告", _=>"状态未知"
-                        }.into(),format!("开始时间　{}\n结束时间　{}", metadata(value(item,&["startDate","start","startAt"]),"未公布"),metadata(value(item,&["endDate","end","endAt"]),"未公布")));
-                        if item.is_object() { out.last_mut().unwrap().metrics.push(link(item,"url")); }
+                        let tag=if label=="当前免费" && opt_out && state!="claimed" {
+                            "已跳过"
+                        } else {
+                            match state.as_str() {
+                                "claimed"=>"已入库", "attempted"=>"可重试", "unclaimed"=>"待领取",
+                                "skip_base"=>"需本体", "skip_region"=>"区域不可用", "skip_priced"=>"暂不可领", "abort_price"=>"价格异常",
+                                _ if label=="即将上线"=>"预告", _=>"状态未知"
+                            }
+                        };
+                        push(&mut out,item,["title","name"],caption.into(),tag.into(),
+                            format!("开始时间　{}\n结束时间　{}", metadata(value(item,&["startDate","start","startAt"]),"未公布"),metadata(value(item,&["endDate","end","endAt"]),"未公布")));
+                        if item.is_object() {
+                            let row=out.last_mut().unwrap();
+                            row.metrics.push(link(item,"url"));
+                            let mut add_meta=|key:&str,val:String|{
+                                row.metrics.push(Metric{key:key.into(),label:String::new(),unit:String::new(),value:val,preference:0,order:0});
+                            };
+                            let cat=value(item,&["category"]);
+                            add_meta("category",if cat.is_empty(){"weekly".into()}else{cat});
+                            let src=value(item,&["source"]);
+                            add_meta("source",if src.is_empty(){"weekly".into()}else{src});
+                            add_meta("opt_out",if opt_out{"1"}else{"0"}.into());
+                            add_meta("region_hint",if item["regionHint"].as_bool().unwrap_or(false){"1"}else{"0"}.into());
+                            add_meta("original_price",cropped(&value(item,&["originalPrice"]),40));
+                            add_meta("skip_reason",cropped(&value(item,&["skipReason"]),120));
+                            add_meta("raw_status",state);
+                        }
                     }
                 }
                 for item in data["history"].as_array().into_iter().flatten().filter(|v|v.is_object()) {
@@ -551,8 +575,13 @@ pub fn appearance_patch_result(data:&Value,key:&str,request:&Value)->Result<List
 }
 
 pub fn epic_claim_request(id:&str)->Result<Value,&'static str>{
-    if !(1..=160).contains(&id.len()) || !id.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_:.".contains(&b)) { return Err("无效的活动标识"); }
+    if !(1..=160).contains(&id.len()) || !id.bytes().all(|b|b.is_ascii_alphanumeric() || b"-_:.%".contains(&b)) { return Err("无效的活动标识"); }
     Ok(json!({"offerIds":[id]}))
+}
+
+pub fn epic_optout_request(ids:&[String],opt_out:bool)->Result<Value,&'static str>{
+    if ids.is_empty() || ids.iter().any(|id|epic_claim_request(id).is_err()) { return Err("无效的活动标识"); }
+    Ok(json!({"offerIds":ids,"optOut":opt_out}))
 }
 
 pub fn hotkey_normalize(value:&str)->Result<String,&'static str>{
@@ -733,7 +762,10 @@ mod tests {
         let got=Page::Heatmap.decode(&json!({"entries":[{"date":"2026-12-20","sources":{"codex":{"total":39},"claude":{"total":3}}}]})).unwrap();
         assert_eq!(got.rows[0].tag,"42");
         assert_eq!(epic_claim_request("publisher:offer-3").unwrap(),json!({"offerIds":["publisher:offer-3"]}));
+        assert_eq!(epic_claim_request("extra:wows%E2%80%94epic").unwrap(),json!({"offerIds":["extra:wows%E2%80%94epic"]}));
         assert!(epic_claim_request("").is_err());
+        assert_eq!(epic_optout_request(&["g1".into(),"g2".into()],true).unwrap(),json!({"offerIds":["g1","g2"],"optOut":true}));
+        assert!(epic_optout_request(&[],true).is_err());
     }
     #[test] fn news_category_matches_and_latest_stays_first() {
         assert!(Page::News.path("a&b",2).unwrap().ends_with("category=dev&search=a%26b"));

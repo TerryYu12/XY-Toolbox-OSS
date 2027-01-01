@@ -95,7 +95,11 @@ pub fn start(listen: u16, upstream: u16, data: PathBuf, fetch: bool, native_tool
     if let Some(epic) = app.epic.clone() {
         let progress = epic.clone();
         epic.set_window(Box::new(move |games, done| {
-            let games = games.iter().map(|g| claim_window::Game { title: g["title"].as_str().unwrap_or("").into(), url: g["url"].as_str().unwrap_or("").into() }).collect();
+            let games = games.iter().map(|g| claim_window::Game {
+                title: g["title"].as_str().unwrap_or("").into(),
+                url: g["url"].as_str().unwrap_or("").into(),
+                official: g["official"].as_bool().unwrap_or(true),
+            }).collect();
             let progress = progress.clone();
             claim_window::claim(data.clone(), games, move |i, s| progress.progress(i, s), done)
         }));

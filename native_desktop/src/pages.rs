@@ -1,7 +1,7 @@
 //! Native controls shared by the phase-three pages. Network I/O stays off the UI thread.
 use super::{fetch, post, services, MainWindow, Reply, Task, QueuedTask};
 use serde_json::{Value, json};
-use slint::{ComponentHandle, Model, ModelRc, SharedString};
+use slint::{ComponentHandle, Global, Model, ModelRc, SharedString};
 use std::sync::mpsc::Sender;
 
 pub fn web_url(s:&str)->bool {
@@ -69,12 +69,25 @@ pub fn epic_info(u:&MainWindow,data:&Value){
     u.set_epic_auto(data["auto"].as_bool().map_or(-1,i32::from));
     u.set_epic_running(data["claiming"]["running"]==true);
     let logs=data["claiming"]["progress"].as_array().into_iter().flatten().map(|v|{
-        let state=match text(&v["status"]){"pending"=>"等待中","failed"=>"失败","claimed"=>"已领取","owned"=>"已拥有",s=>s};
+        let state=match text(&v["status"]){
+            "pending"=>"等待中","failed"=>"失败","claimed"=>"已领取","owned"=>"已拥有",
+            "skip_region"=>"区域不可用","skip_base"=>"需要本体","skip_priced"=>"暂不可领",
+            "abort_price"=>"价格异常","rate_limited"=>"24h 领取受限",
+            s=>s
+        };
         format!("{}　{state}",text(&v["title"]))
     }).collect::<Vec<_>>();
     u.set_epic_progress(logs.join("\n").into());
     u.set_epic_count(data["current"].as_array().into_iter().flatten()
-        .filter(|v| matches!(text(&v["status"]),"attempted"|"unclaimed") && services::epic_claim_request(text(&v["id"])).is_ok()).count() as i32);
+        .filter(|v| v["optOut"]!=true && matches!(text(&v["status"]),"attempted"|"unclaimed") && services::epic_claim_request(text(&v["id"])).is_ok()).count() as i32);
+    let mut failed_names=Vec::new();
+    if let Some(errs)=data["sourceErrors"].as_object() {
+        for (k,label) in [("mobile","手游限免"),("sale","0元促销"),("extra","加码好礼")] {
+            if errs.get(k).and_then(Value::as_str).is_some_and(|s|!s.is_empty()) { failed_names.push(label); }
+        }
+    }
+    let notice=if failed_names.is_empty(){String::new()}else{format!("部分扩展源未就绪（{}），其余正常",failed_names.join("、"))};
+    crate::AiEpicState::get(u).set_epic_source_notice(notice.into());
 }
 pub fn filter_epic(u:&MainWindow){
     let tab=u.get_epic_tab();
@@ -83,7 +96,7 @@ pub fn filter_epic(u:&MainWindow){
     }).collect();
     super::show_panel_rows(u,super::model(rows));
 }
-pub enum Epic { Refresh, Claim(Vec<String>), Auto(bool) }
+pub enum Epic { Refresh, Claim(Vec<String>), Auto(bool), OptOut(Vec<String>, bool) }
 impl Epic {
     fn request(&self)->Result<(&'static str,Value),&'static str>{
         Ok(match self {
@@ -93,6 +106,7 @@ impl Epic {
                 if ids.is_empty()||ids.iter().any(|s|services::epic_claim_request(s).is_err()){return Err("领取列表无效");}
                 ("/api/games/epic/claim",json!({"offerIds":ids}))
             }
+            Self::OptOut(ids,opt_out)=>("/api/games/epic/optout",services::epic_optout_request(ids,*opt_out)?),
         })
     }
     pub fn run(&self,http:&ureq::Agent,port:u16,demo:bool,store:&mut Value)->Result<Reply,&'static str>{
@@ -100,6 +114,11 @@ impl Epic {
         let msg=if demo{
             match self {
                 Self::Auto(on)=>store["auto"]=json!(on),
+                Self::OptOut(ids,opt_out)=>{
+                    for row in store["current"].as_array_mut().into_iter().flatten().filter(|v|ids.iter().any(|id|id==text(&v["id"]))) {
+                        row["optOut"]=json!(opt_out);
+                    }
+                }
                 Self::Claim(ids)=>{
                     let mut history=vec![];
                     for row in store["current"].as_array_mut().into_iter().flatten().filter(|v|ids.iter().any(|id|id==text(&v["id"]))) {
@@ -116,7 +135,7 @@ impl Epic {
             if ack["ok"]!=true || matches!(self,Self::Claim(_))&&ack["started"]!=true {
                 return Ok(Reply::Notice(format!("操作未成功 · {}",ack["reason"].as_str().or_else(||ack["error"].as_str()).unwrap_or("后台未确认").chars().take(100).collect::<String>())));
             }
-            match self {Self::Auto(_)=>"已更新自动领取",Self::Refresh=>"已检测免费活动",Self::Claim(_)=>"领取流程已启动"}.into()
+            match self {Self::Auto(_)=>"已更新自动领取",Self::Refresh=>"已检测免费活动",Self::Claim(_)=>"领取流程已启动",Self::OptOut(_,on)=>if *on{"已标记为不领取"}else{"已恢复领取"}}.into()
         };
         let data=if demo {store.clone()}else{fetch(http,port,"/api/games/epic").map_err(|_|"操作已提交，状态读取失败，请刷新核实")?};
         if let Self::Auto(on)=self {if data["auto"]!=*on{return Err("自动领取开关未确认，请刷新核实");}}
@@ -406,6 +425,12 @@ mod tests{
         assert!(Epic::Claim(vec!["bad id".into()]).request().is_err());
         assert_eq!(Epic::Claim(vec!["A".into(),"B".into()]).request().unwrap().1,json!({"offerIds":["A","B"]}));
         assert_eq!(Epic::Auto(false).request().unwrap().1,json!({"enabled":false}));
+        assert_eq!(Epic::OptOut(vec!["A".into()],true).request().unwrap(),("/api/games/epic/optout",json!({"offerIds":["A"],"optOut":true})));
+        assert!(Epic::OptOut(vec![],true).request().is_err());
+        let mut demo_store=json!({"current":[{"id":"A","title":"Game A","status":"unclaimed"}],"upcoming":[],"history":[]});
+        let http=ureq::Agent::new_with_defaults();
+        let reply=Epic::OptOut(vec!["A".into()],true).run(&http,0,true,&mut demo_store).unwrap();
+        assert!(matches!(reply,Reply::EpicState(ref l,_,_) if l.rows[0].tag=="已跳过"));
         let data=json!({"current":[{"id":"a","status":"claimed"}],"upcoming":[],"history":[{"offerId":"a","title":"A"}]});
         let list=services::Page::Epic.decode(&data).unwrap();
         assert_eq!(list.rows.len(),2);assert!(list.rows.iter().all(|r|r.subtitle!="当前免费"));
