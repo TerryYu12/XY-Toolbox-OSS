@@ -187,6 +187,11 @@ struct State{
 pub struct Cleaner { state:Mutex<State>, protected:PathBuf }
 impl Cleaner{
     pub fn new(root:&Path)->Self{Self{state:Mutex::default(),protected:root.join("diskcleaner/protected_paths.json")}}
+    /// Drops cached disk scan results and reports from RAM when the module is uninstalled.
+    pub fn release_memory(&self){
+        let mut s=self.lock();
+        if !s.scanning { *s=State::default(); }
+    }
     fn lock(&self)->MutexGuard<'_,State>{self.state.lock().unwrap_or_else(|e|e.into_inner())}
     fn paths(&self)->Result<Vec<String>,&'static str>{
         match fs::read(&self.protected){

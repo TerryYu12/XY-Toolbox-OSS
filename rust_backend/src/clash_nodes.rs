@@ -1306,6 +1306,19 @@ Get-NetIPAddress -AddressFamily IPv4 | Where-Object {
         json!({"ok": true, "note": "已请求停止，正在收尾（清理隔离内核与临时文件）"})
     }
 
+    /// Stops any active scan and drops cached node results/inventory/DNS entries from RAM.
+    pub fn release_memory(&self) {
+        let _ = self.stop_scan();
+        if let Ok(mut res) = self.results.write() {
+            res.clear();
+        }
+        *self.inv_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.iface_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        let mut dns = self.dns_cache.lock().unwrap_or_else(|e| e.into_inner());
+        dns.clear();
+        dns.shrink_to_fit();
+    }
+
     pub fn reset_results(&self) -> Result<Value, String> {
         if self.state.lock().unwrap().running {
             return Err("检测进行中，不能清空结果".into());

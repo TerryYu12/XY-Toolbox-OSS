@@ -77,23 +77,24 @@ impl Refresher {
         }
         out
     }
-    /// Daily at 19:00, once at the start when a cache is older than 20 hours. `wanted` is false while no AI module is installed.
-    pub fn schedule(self: Arc<Self>, translator: Arc<Translator>, wanted: impl Fn() -> bool) {
+    /// Daily at 19:00, once at the start when a cache is older than 20 hours. Exits cleanly when no AI module is installed or `wait` returns true.
+    pub fn schedule(self: Arc<Self>, translator: Arc<Translator>, wanted: impl Fn() -> bool, wait: impl Fn(Duration) -> bool) {
         let age = |name: &str| fs::metadata(self.dir.join(name)).and_then(|m| m.modified()).ok().map_or(1e9, |t| SystemTime::now().duration_since(t).unwrap_or_default().as_secs_f64() / 3600.0);
         let (mut was_wanted, mut done) = (false, None);
         loop {
             let wanted = wanted();
+            if !wanted { break; }
             let now = chrono::Local::now();
-            if wanted && !was_wanted {
+            if !was_wanted {
                 // Like a freshly started scheduler, also after a module has been installed again.
                 done = None;
                 if ["ai_news_cache.json", "ai_rankings_cache.json", "ai_briefings_cache.json"].iter().any(|f| age(f) > STALE_HOURS) { self.all(&translator); }
-            } else if wanted && ((now.hour() == HOUR && done != Some(now.ordinal())) || (now.hour() > HOUR && done.is_none() && age("ai_news_cache.json") > STALE_HOURS)) {
+            } else if (now.hour() == HOUR && done != Some(now.ordinal())) || (now.hour() > HOUR && done.is_none() && age("ai_news_cache.json") > STALE_HOURS) {
                 self.all(&translator);
                 done = Some(now.ordinal());
             }
             was_wanted = wanted;
-            std::thread::sleep(Duration::from_secs(if wanted { 600 } else { 30 }));
+            if wait(Duration::from_secs(600)) { break; }
         }
     }
 }

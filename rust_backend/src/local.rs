@@ -364,6 +364,13 @@ impl Local {
 
     /// Ends the server this program started, not one that was there before.
     pub fn shutdown(&self) { self.starts.fetch_add(1, SeqCst); if let Some(mut c) = guard(&self.server).take() { let _ = c.kill(); let _ = c.wait(); } }
+    /// Stops any managed model server listening on the local port when the translate module is uninstalled.
+    pub fn stop_managed(&self) -> bool {
+        self.starts.fetch_add(1, SeqCst);
+        end_server(&mut guard(&self.server));
+        *guard(&self.state) = "stopped";
+        !translate::managed_listens()
+    }
     pub fn status(&self, force: bool) -> Value {
         let t = &*self.translator;
         let cfg = t.config();

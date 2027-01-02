@@ -4,7 +4,7 @@ use crate::{fetch::{self, Net}, py};
 use chrono::{Datelike, DateTime, FixedOffset, NaiveDate, TimeZone, Utc};
 use regex::Regex;
 use serde_json::{json, Value};
-use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex, MutexGuard}, thread, time::{Duration, Instant}};
+use std::{collections::HashMap, fs, path::{Path, PathBuf}, sync::{Arc, LazyLock, Mutex, MutexGuard}, time::{Duration, Instant}};
 
 pub const PROMOTIONS: &str = "https://store-site-backend-static.ak.epicgames.com/freeGamesPromotions?locale=zh-CN&country=CN&allowCountries=CN";
 pub const MOBILE_DISCOVER: &str = "https://egs-platform-service.store.epicgames.com/api/v2/public/discover/home?count=10&country=US&locale=en&platform=android&start=0&store=EGS";
@@ -686,10 +686,10 @@ impl Epic {
         run.last_auto = Some(Instant::now());
     }
     /// Every ten minutes: looks for games when the last look is two hours old, and claims what is new when that is switched on.
-    pub fn schedule(self: Arc<Self>, wanted: impl Fn() -> bool) {
+    /// Exits cleanly when the module is uninstalled or `wait` returns true.
+    pub fn schedule(self: Arc<Self>, wanted: impl Fn() -> bool, wait: impl Fn(Duration) -> bool) {
         loop {
-            thread::sleep(PAUSE);
-            if !wanted() { continue; }
+            if !wanted() || wait(PAUSE) || !wanted() { break; }
             let ended = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 if self.net.now().timestamp() as f64 - self.cache()["lastCheckOkAt"].as_f64().unwrap_or(0.0) > STALE_S { self.refresh(false); }
                 let state = self.state();

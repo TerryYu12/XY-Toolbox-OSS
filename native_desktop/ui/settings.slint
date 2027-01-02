@@ -1,4 +1,4 @@
-import { ScrollView, LineEdit } from "std-widgets.slint";
+import { ScrollView, LineEdit, CheckBox } from "std-widgets.slint";
 import { Theme, ThemeChip } from "theme.slint";
 import { SettingsNavigation } from "tools_views.slint";
 import { UpdateState } from "update_dialog.slint";
@@ -46,7 +46,7 @@ component ThemeSwatchCard inherits Rectangle {
 }
 
 export struct SettingsHotkeyRow { key: string, title: string, desc: string, reg-status: string, combo: string, editable: bool }
-export struct SettingsModuleItem { id: string, name: string, state: string, installed: bool, core: bool }
+export struct SettingsModuleItem { id: string, name: string, state: string, installed: bool, core: bool, side-effect: string, data-count: int }
 export struct SettingsModuleGroup { key: string, label: string, count: int, items: [SettingsModuleItem] }
 export struct SettingsServiceItem { name: string, detail: string, state: string, level: int }
 
@@ -369,6 +369,9 @@ export component SettingsView inherits VerticalLayout {
     in property <[SettingsModuleGroup]> module-groups;
     in property <int> module-total: 0;
     in property <int> module-shown: 0;
+    in property <bool> module-saving: false;
+    in property <string> module-status;
+    in property <bool> module-status-warn: false;
 
     // Quota credential paths tab (choice == 3)
     in-out property <string> quota-codex;
@@ -392,17 +395,28 @@ export component SettingsView inherits VerticalLayout {
     in property <string> health-status;
     in property <[SettingsServiceItem]> source-items;
 
+    // AI integration prompt tab (choice == 5)
+    in property <bool> ai-prompt-compact: true;
+    in property <string> ai-prompt-text;
+    in property <string> ai-prompt-status;
+    in property <int> ai-prompt-port: 8790;
+    in property <bool> ai-prompt-ready: false;
+
     callback select-tab(int);
     callback pick-theme(string);
     callback set-density(float);
     callback save-appearance(string, string, string);
     callback save-hotkey(string, string, string);
     callback filter-modules();
+    callback install-module(string);
+    callback request-uninstall-module(string);
     callback save-quota-config(string, string, bool);
     callback save-popup-scale(float);
+    callback set-ai-prompt-compact(bool);
+    callback copy-ai-prompt();
 
     private property <bool> stacked-nav: root.width >= 780px;
-    private property <bool> nav-ready: !root.busy && !root.appr-saving && !root.quota-saving && !root.popup-saving;
+    private property <bool> nav-ready: !root.busy && !root.appr-saving && !root.module-saving && !root.quota-saving && !root.popup-saving;
 
     spacing: 12px;
     vertical-stretch: 1;
@@ -686,7 +700,7 @@ export component SettingsView inherits VerticalLayout {
                 }
             }
 
-            // ============ Tab 2: 模块状态 ============
+            // ============ Tab 2: 功能模块 ============
             if root.choice == 2: Rectangle {
                 background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
                 VerticalLayout {
@@ -694,14 +708,15 @@ export component SettingsView inherits VerticalLayout {
                     HorizontalLayout {
                         spacing: 8px;
                         Text { text: "功能模块"; font-size: 18px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
-                        SettingPill { text: "只读"; level: 0; }
+                        SettingPill { text: root.module-saving ? "处理中…" : "可管理"; level: root.module-saving ? -1 : 1; }
                         Rectangle { horizontal-stretch: 1; }
                         Text { text: "显示 " + root.module-shown + " / " + root.module-total; font-size: 12px; color: Theme.tx2; vertical-alignment: center; }
                     }
                     Text {
-                        text: "按分组查看各模块的安装状态。";
+                        text: "卸载后隐藏左栏入口、物理隔离接口（404），退出对应后台线程/释放内存缓存并禁止自启动；安装后即刻恢复。核心模块不可卸载。";
                         font-size: 12px; color: Theme.tx2; wrap: word-wrap;
                     }
+                    if root.module-status != "": SettingBanner { text: root.module-status; warn: root.module-status-warn; }
                     LineEdit {
                         placeholder-text: "搜索模块名、ID、分组或状态…";
                         text <=> root.module-query;
@@ -727,18 +742,34 @@ export component SettingsView inherits VerticalLayout {
                             Rectangle { horizontal-stretch: 1; }
                         }
                         for item in grp.items: Rectangle {
-                            height: 42px; border-radius: 9px; background: Theme.s2;
+                            height: 46px; border-radius: 9px; background: Theme.s2;
                             HorizontalLayout {
-                                padding-left: 12px; padding-right: 12px; spacing: 10px;
+                                padding-left: 12px; padding-right: 10px; spacing: 10px;
                                 VerticalLayout {
                                     alignment: center;
                                     Rectangle { width: 8px; height: 8px; border-radius: 4px; background: item.installed ? Theme.ok : Theme.hair; }
                                 }
                                 Text { text: item.name; font-size: 13px; font-weight: 600; color: Theme.tx; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
-                                if item.id != "": Text { text: item.id; font-size: 11px; color: Theme.tx2; vertical-alignment: center; max-width: 165px; overflow: elide; }
+                                if item.id != "": Text { text: item.id; font-size: 11px; color: Theme.tx2; vertical-alignment: center; max-width: 155px; overflow: elide; }
                                 VerticalLayout {
                                     alignment: center;
                                     SettingPill { text: item.state; level: item.installed ? 1 : 0; }
+                                }
+                                if !item.core && !item.installed: VerticalLayout {
+                                    alignment: center;
+                                    SettingButton {
+                                        text: "安装";
+                                        enabled: !root.busy && !root.module-saving;
+                                        clicked => { root.install-module(item.id); }
+                                    }
+                                }
+                                if !item.core && item.installed: VerticalLayout {
+                                    alignment: center;
+                                    SettingButton {
+                                        text: "卸载";
+                                        enabled: !root.busy && !root.module-saving;
+                                        clicked => { root.request-uninstall-module(item.id); }
+                                    }
                                 }
                             }
                         }
@@ -887,6 +918,70 @@ export component SettingsView inherits VerticalLayout {
                             Text { text: src.name; width: 170px; font-size: 13px; font-weight: 600; color: Theme.tx; vertical-alignment: center; overflow: elide; }
                             Text { text: src.detail; font-size: 12px; color: Theme.tx2; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
                             VerticalLayout { alignment: center; SettingPill { text: src.state; level: src.level; } }
+                        }
+                    }
+                }
+            }
+
+            // ============ Tab 5: AI 接入 ============
+            if root.choice == 5: Rectangle {
+                background: Theme.s1; border-radius: 14px; border-width: 1px; border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 16px; spacing: 10px;
+                    HorizontalLayout {
+                        spacing: 8px;
+                        Text { text: "AI 调用提示词"; font-size: 18px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                        VerticalLayout { alignment: center; SettingPill { text: "127.0.0.1:" + root.ai-prompt-port; level: 1; } }
+                        VerticalLayout { alignment: center; SettingPill { text: "仅限本机"; level: 0; } }
+                        Rectangle { horizontal-stretch: 1; }
+                    }
+                    Text {
+                        text: "复制后直接发给 Claude / Codex / Antigravity 等 AI 助手即可通过本机 HTTP 接口切换账号、查额度、翻译或做图片转矢量（按当前已装模块自动生成，不含明文凭据）。";
+                        font-size: 12px; color: Theme.tx2; wrap: word-wrap;
+                    }
+                    HorizontalLayout {
+                        spacing: 8px;
+                        SettingButton {
+                            text: "精简版（省 Token）";
+                            checked: root.ai-prompt-compact;
+                            enabled: root.ai-prompt-ready && !root.busy;
+                            clicked => { root.set-ai-prompt-compact(true); }
+                        }
+                        SettingButton {
+                            text: "完整版";
+                            checked: !root.ai-prompt-compact;
+                            enabled: root.ai-prompt-ready && !root.busy;
+                            clicked => { root.set-ai-prompt-compact(false); }
+                        }
+                        Rectangle { horizontal-stretch: 1; }
+                        SettingButton {
+                            text: "一键复制提示词";
+                            checked: root.ai-prompt-ready;
+                            enabled: root.ai-prompt-ready && root.ai-prompt-text != "";
+                            clicked => { root.copy-ai-prompt(); }
+                        }
+                    }
+                    if root.ai-prompt-status != "": SettingBanner {
+                        text: root.ai-prompt-status;
+                        warn: !root.ai-prompt-ready;
+                    }
+                    Rectangle {
+                        border-radius: 10px;
+                        background: Theme.s2;
+                        border-width: 1px;
+                        border-color: Theme.hair;
+                        min-height: 360px;
+                        ScrollView {
+                            VerticalLayout {
+                                padding: 12px;
+                                alignment: start;
+                                Text {
+                                    text: root.ai-prompt-text != "" ? root.ai-prompt-text : "正在生成 AI 调用提示词…";
+                                    color: root.ai-prompt-text != "" ? Theme.tx : Theme.tx2;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
                     }
                 }

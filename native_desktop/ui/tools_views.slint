@@ -949,8 +949,8 @@ export component SettingsNavigation inherits Surface {
     in property <bool> enabled: true;
     in property <bool> stacked;
     callback select-tab(int);
-    private property <[string]> labels: ["外观", "模块状态", "快捷键", "额度路径", "浮窗与状态"];
-    private property <[int]> choices: [0, 2, 1, 3, 4];
+    private property <[string]> labels: ["外观", "模块状态", "快捷键", "额度路径", "浮窗与状态", "AI 接入"];
+    private property <[int]> choices: [0, 2, 1, 3, 4, 5];
 
     if root.stacked: VerticalLayout {
         padding: 8px; spacing: 5px; alignment: start;

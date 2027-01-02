@@ -1,0 +1,514 @@
+import { ScrollView, LineEdit, ComboBox } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+
+export global TotemState {
+    in-out property <bool> has-image: false;
+    in-out property <string> image-name: "";
+    in-out property <string> image-info: "";
+    in-out property <image> preview-image;
+    in-out property <bool> show-original: false;
+    in-out property <bool> busy: false;
+    in-out property <string> status-text: "选择或粘贴一张图片开始转换";
+    in-out property <bool> status-warn: false;
+    in-out property <bool> can-export: false;
+
+    in-out property <bool> models-ready: false;
+    in-out property <bool> models-downloading: false;
+    in-out property <float> models-progress: 0;
+    in-out property <string> models-status: "未检查人像模型";
+
+    in-out property <int> style-idx: 0;
+    in-out property <string> style-hint: "画面不变，转成干净的矢量色块。";
+    in-out property <int> inks: 32;
+    in-out property <int> detail-pct: 60;
+    in-out property <int> source-idx: 0;
+    in-out property <int> size-idx: 0;
+    in-out property <string> title: "";
+    in-out property <string> subtitle: "";
+    in-out property <string> typo-text: "";
+    in-out property <string> primary-hex: "#444444";
+    in-out property <color> primary-preview: #444444;
+    in-out property <bool> primary-auto: true;
+    in-out property <string> bg-hex: "#fdfcf8";
+    in-out property <color> bg-preview: #fdfcf8;
+
+    in-out property <int> crop-pct: 100;
+    in-out property <int> fit-pct: 74;
+    in-out property <int> tilt-deg: 0;
+    in-out property <int> head-x-pct: 50;
+    in-out property <int> head-y-pct: 10;
+    in-out property <int> ink-amount-pct: 42;
+    in-out property <int> word-count: 24;
+    in-out property <int> slashes: 3;
+    in-out property <int> symbols: 9;
+    in-out property <int> dark-pct: 20;
+    in-out property <int> light-pct: 20;
+    in-out property <int> seed: 7;
+
+    callback pick-image();
+    callback paste-image();
+    callback clear-image();
+    callback select-style(int);
+    callback params-changed();
+    callback reset-primary();
+    callback next-seed();
+    callback toggle-compare();
+    callback export-svg();
+    callback export-png();
+    callback download-models();
+    callback cancel-models();
+    callback refresh-models();
+}
+
+component Surface inherits Rectangle {
+    background: Theme.s1;
+    border-color: Theme.hair;
+    border-width: 1px;
+    border-radius: 14px;
+}
+
+component TotemBtn inherits Rectangle {
+    in property <string> text;
+    in property <bool> enabled: true;
+    in property <bool> checked: false;
+    in property <bool> primary: false;
+    in property <bool> compact: false;
+    callback clicked();
+
+    function press() { if root.enabled { root.clicked(); } }
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-enabled: root.enabled;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.press(); }
+    forward-focus: keys;
+    min-width: lbl.preferred-width + (root.compact ? 16px : 20px);
+    preferred-width: self.min-width;
+    height: root.compact ? 28px : 32px;
+    border-radius: root.compact ? 8px : 9px;
+    border-width: 1px;
+    border-color: root.checked || root.primary || keys.has-focus ? Theme.acc : Theme.hair;
+    background: root.primary ? Theme.acc : root.checked ? Theme.acc-soft : tap.has-hover ? Theme.s3 : Theme.s2;
+    opacity: root.enabled ? 1 : 0.55;
+    lbl := Text {
+        text: root.text;
+        color: root.primary ? (Theme.key == "warp" ? Theme.bg : #FFFFFF) : root.checked ? Theme.acc-tx : Theme.tx;
+        font-size: root.compact ? 12px : 12.5px;
+        font-weight: root.checked || root.primary ? 700 : 500;
+        vertical-alignment: center;
+        horizontal-alignment: center;
+        width: parent.width;
+        height: parent.height;
+    }
+    keys := FocusScope {
+        enabled: root.enabled;
+        key-pressed(ev) => {
+            if ev.text == " " || ev.text == "\n" || ev.text == "\u{d}" { root.press(); return accept; }
+            return reject;
+        }
+    }
+    tap := TouchArea { enabled: root.enabled; mouse-cursor: pointer; clicked => { root.press(); } }
+}
+
+component TotemSlider inherits HorizontalLayout {
+    in property <string> label;
+    in property <int> minimum: 0;
+    in property <int> maximum: 100;
+    in property <int> step: 1;
+    in property <int> value: 0;
+    in property <string> shown-text: "";
+    in property <bool> enabled: true;
+    callback committed(int);
+
+    private property <bool> dragging: false;
+    private property <int> draft: 0;
+    private property <int> shown: root.dragging ? root.draft : root.value;
+    private property <float> ratio: root.maximum > root.minimum
+        ? min(1.0, max(0.0, (root.shown - root.minimum) / (root.maximum - root.minimum)))
+        : 0.0;
+
+    function snap(v: float) -> int {
+        return min(root.maximum, max(root.minimum,
+            root.minimum + Math.round((v - root.minimum) / root.step) * root.step));
+    }
+    function update-from-x(x: length, w: length) {
+        if w > 0px {
+            root.draft = root.snap(root.minimum + min(1.0, max(0.0, x / w)) * (root.maximum - root.minimum));
+        }
+    }
+
+    height: 28px;
+    spacing: 6px;
+    Text {
+        text: root.label;
+        width: 68px;
+        color: Theme.tx;
+        font-size: 12px;
+        font-weight: 500;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    Rectangle {
+        horizontal-stretch: 1;
+        min-width: 90px;
+        height: 28px;
+        opacity: root.enabled ? 1 : 0.55;
+        Rectangle {
+            x: 6px;
+            y: (parent.height - self.height) / 2;
+            width: max(0px, parent.width - 12px);
+            height: 5px;
+            border-radius: 2.5px;
+            background: Theme.s3;
+            Rectangle {
+                x: 0px; y: 0px;
+                width: parent.width * root.ratio;
+                height: parent.height;
+                border-radius: 2.5px;
+                background: Theme.acc;
+            }
+        }
+        Rectangle {
+            x: (parent.width - self.width) * root.ratio;
+            y: (parent.height - self.height) / 2;
+            width: 12px; height: 12px;
+            border-radius: 6px;
+            border-width: 2px;
+            border-color: Theme.acc;
+            background: Theme.s1;
+        }
+        touch := TouchArea {
+            enabled: root.enabled;
+            mouse-cursor: pointer;
+            moved => {
+                if self.pressed && root.dragging {
+                    root.update-from-x(self.mouse-x - 6px, self.width - 12px);
+                }
+            }
+            pointer-event(ev) => {
+                if !root.enabled { return; }
+                if ev.kind == PointerEventKind.down && ev.button == PointerEventButton.left {
+                    root.dragging = true;
+                    root.update-from-x(self.mouse-x - 6px, self.width - 12px);
+                } else if ev.kind == PointerEventKind.up && root.dragging {
+                    root.dragging = false;
+                    root.committed(root.draft);
+                } else if ev.kind == PointerEventKind.cancel {
+                    root.dragging = false;
+                }
+            }
+        }
+    }
+    Text {
+        text: root.shown-text != "" ? root.shown-text : ("" + root.shown);
+        width: 40px;
+        horizontal-alignment: right;
+        vertical-alignment: center;
+        color: Theme.tx2;
+        font-size: 11.5px;
+    }
+}
+
+component SectionHead inherits Text {
+    color: Theme.tx;
+    font-size: 12.5px;
+    font-weight: 700;
+    height: 22px;
+    vertical-alignment: bottom;
+}
+
+export component TotemView inherits HorizontalLayout {
+    spacing: 12px;
+
+    // Left controls panel
+    Surface {
+        width: 332px;
+        horizontal-stretch: 0;
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 6px;
+                TotemBtn { text: "选择图片"; primary: true; horizontal-stretch: 1; clicked => { TotemState.pick-image(); } }
+                TotemBtn { text: "粘贴图片"; horizontal-stretch: 1; clicked => { TotemState.paste-image(); } }
+                if TotemState.has-image: TotemBtn { text: "清空"; compact: true; clicked => { TotemState.clear-image(); } }
+            }
+
+            if TotemState.has-image: Rectangle {
+                height: 26px; border-radius: 7px; background: Theme.s2;
+                border-width: 1px; border-color: Theme.hair;
+                HorizontalLayout {
+                    padding-left: 8px; padding-right: 8px; spacing: 6px;
+                    Text { text: TotemState.image-name; color: Theme.tx; font-size: 12px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 1; overflow: elide; }
+                    Text { text: TotemState.image-info; color: Theme.tx2; font-size: 11px; vertical-alignment: center; }
+                }
+            }
+
+            // Compact DCT-Net model status bar
+            Rectangle {
+                border-radius: 8px;
+                background: Theme.s2;
+                border-width: 1px;
+                border-color: Theme.hair;
+                VerticalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    HorizontalLayout {
+                        spacing: 6px;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: 7px; height: 7px; border-radius: 3.5px;
+                                background: TotemState.models-ready ? Theme.ok : TotemState.models-downloading ? Theme.acc : Theme.tx2;
+                            }
+                        }
+                        Text {
+                            text: TotemState.models-status;
+                            color: Theme.tx2;
+                            font-size: 11.5px;
+                            vertical-alignment: center;
+                            horizontal-stretch: 1;
+                            overflow: elide;
+                        }
+                        if !TotemState.models-ready && !TotemState.models-downloading: TotemBtn {
+                            text: "下载模型"; compact: true;
+                            clicked => { TotemState.download-models(); }
+                        }
+                        if TotemState.models-downloading: TotemBtn {
+                            text: "取消"; compact: true;
+                            clicked => { TotemState.cancel-models(); }
+                        }
+                    }
+                    if TotemState.models-downloading: Rectangle {
+                        height: 4px; border-radius: 2px; background: Theme.s3;
+                        Rectangle {
+                            x: 0px; y: 0px;
+                            width: parent.width * max(0.0, min(1.0, TotemState.models-progress));
+                            height: parent.height;
+                            border-radius: 2px;
+                            background: Theme.acc;
+                        }
+                    }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    spacing: 6px;
+                    padding-right: 6px;
+                    alignment: start;
+
+                    SectionHead { text: "风格"; }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        for name[i] in ["原样转矢量", "日漫", "韩漫"]: TotemBtn {
+                            text: name; compact: true; horizontal-stretch: 1;
+                            checked: TotemState.style-idx == i;
+                            clicked => { TotemState.select-style(i); }
+                        }
+                    }
+                    HorizontalLayout {
+                        spacing: 5px;
+                        for name[j] in ["日漫碎片", "日漫文字"]: TotemBtn {
+                            text: name; compact: true; horizontal-stretch: 1;
+                            checked: TotemState.style-idx == (j + 3);
+                            clicked => { TotemState.select-style(j + 3); }
+                        }
+                    }
+                    Text {
+                        text: TotemState.style-hint;
+                        color: Theme.tx2;
+                        font-size: 11.5px;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        spacing: 8px; height: 30px;
+                        Text { text: "图片类型"; width: 68px; color: Theme.tx; font-size: 12px; font-weight: 500; vertical-alignment: center; }
+                        ComboBox {
+                            horizontal-stretch: 1; min-width: 0px;
+                            model: ["自动识别", "真人照片", "插画"];
+                            current-index <=> TotemState.source-idx;
+                            selected(_) => { TotemState.params-changed(); }
+                        }
+                    }
+
+                    if TotemState.style-idx <= 2: VerticalLayout {
+                        spacing: 4px;
+                        SectionHead { text: "细节"; }
+                        TotemSlider {
+                            label: "颜色数"; minimum: 2; maximum: 64; step: 1;
+                            value: TotemState.inks;
+                            committed(v) => { TotemState.inks = v; TotemState.params-changed(); }
+                        }
+                        TotemSlider {
+                            label: "细节"; minimum: 0; maximum: 100; step: 5;
+                            value: TotemState.detail-pct;
+                            shown-text: "" + Math.round(TotemState.detail-pct) + "%";
+                            committed(v) => { TotemState.detail-pct = v; TotemState.params-changed(); }
+                        }
+                    }
+
+                    if TotemState.style-idx >= 3: VerticalLayout {
+                        spacing: 5px;
+                        SectionHead { text: "内容"; }
+                        HorizontalLayout {
+                            spacing: 8px; height: 30px;
+                            Text { text: "标题"; width: 68px; color: Theme.tx; font-size: 12px; vertical-alignment: center; }
+                            LineEdit {
+                                placeholder-text: "角色名称";
+                                text <=> TotemState.title; min-width: 0px; horizontal-stretch: 1;
+                                edited(_) => { TotemState.params-changed(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px; height: 30px;
+                            Text { text: "副标题"; width: 68px; color: Theme.tx; font-size: 12px; vertical-alignment: center; }
+                            LineEdit {
+                                placeholder-text: "可留空";
+                                text <=> TotemState.subtitle; min-width: 0px; horizontal-stretch: 1;
+                                edited(_) => { TotemState.params-changed(); }
+                            }
+                        }
+                        if TotemState.style-idx == 4: HorizontalLayout {
+                            spacing: 8px; height: 30px;
+                            Text { text: "造型字"; width: 68px; color: Theme.tx; font-size: 12px; vertical-alignment: center; }
+                            LineEdit {
+                                placeholder-text: "留空则用标题";
+                                text <=> TotemState.typo-text; min-width: 0px; horizontal-stretch: 1;
+                                edited(_) => { TotemState.params-changed(); }
+                            }
+                        }
+
+                        SectionHead { text: "画面"; }
+                        HorizontalLayout {
+                            spacing: 8px; height: 30px;
+                            Text { text: "画幅"; width: 68px; color: Theme.tx; font-size: 12px; vertical-alignment: center; }
+                            ComboBox {
+                                horizontal-stretch: 1; min-width: 0px;
+                                model: ["9:16 (1080×1920)", "3:4 (1200×1600)", "1:1 (1200×1200)", "16:10 (1600×1000)"];
+                                current-index <=> TotemState.size-idx;
+                                selected(_) => { TotemState.params-changed(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px; height: 30px;
+                            Text { text: "主色"; width: 68px; color: Theme.tx; font-size: 12px; vertical-alignment: center; }
+                            Rectangle { width: 22px; height: 22px; border-radius: 5px; border-width: 1px; border-color: Theme.hair; background: TotemState.primary-preview; }
+                            LineEdit {
+                                text <=> TotemState.primary-hex; min-width: 0px; horizontal-stretch: 1;
+                                edited(_) => { TotemState.primary-auto = false; TotemState.params-changed(); }
+                            }
+                            TotemBtn { text: "自动"; compact: true; checked: TotemState.primary-auto; clicked => { TotemState.reset-primary(); } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px; height: 30px;
+                            Text { text: "底色"; width: 68px; color: Theme.tx; font-size: 12px; vertical-alignment: center; }
+                            Rectangle { width: 22px; height: 22px; border-radius: 5px; border-width: 1px; border-color: Theme.hair; background: TotemState.bg-preview; }
+                            LineEdit {
+                                text <=> TotemState.bg-hex; min-width: 0px; horizontal-stretch: 1;
+                                edited(_) => { TotemState.params-changed(); }
+                            }
+                            for hex in ["#fdfcf8", "#ffffff", "#161618"]: TotemBtn {
+                                text: hex == "#fdfcf8" ? "米" : hex == "#ffffff" ? "白" : "黑";
+                                compact: true;
+                                checked: TotemState.bg-hex == hex;
+                                clicked => { TotemState.bg-hex = hex; TotemState.params-changed(); }
+                            }
+                        }
+
+                        TotemSlider { label: "取人物上部"; minimum: 20; maximum: 100; step: 1; value: TotemState.crop-pct; shown-text: "" + TotemState.crop-pct + "%"; committed(v) => { TotemState.crop-pct = v; TotemState.params-changed(); } }
+                        TotemSlider { label: "大小"; minimum: 30; maximum: 100; step: 1; value: TotemState.fit-pct; shown-text: "" + TotemState.fit-pct + "%"; committed(v) => { TotemState.fit-pct = v; TotemState.params-changed(); } }
+                        TotemSlider { label: "倾斜"; minimum: -30; maximum: 30; step: 1; value: TotemState.tilt-deg; shown-text: "" + TotemState.tilt-deg + "°"; committed(v) => { TotemState.tilt-deg = v; TotemState.params-changed(); } }
+                        TotemSlider { label: "脸 左右"; minimum: 0; maximum: 100; step: 1; value: TotemState.head-x-pct; shown-text: "" + TotemState.head-x-pct + "%"; committed(v) => { TotemState.head-x-pct = v; TotemState.params-changed(); } }
+                        TotemSlider { label: "脸 上下"; minimum: 0; maximum: 100; step: 1; value: TotemState.head-y-pct; shown-text: "" + TotemState.head-y-pct + "%"; committed(v) => { TotemState.head-y-pct = v; TotemState.params-changed(); } }
+
+                        if TotemState.style-idx == 4: VerticalLayout {
+                            spacing: 4px;
+                            TotemSlider { label: "墨量"; minimum: 15; maximum: 70; step: 1; value: TotemState.ink-amount-pct; shown-text: "" + TotemState.ink-amount-pct + "%"; committed(v) => { TotemState.ink-amount-pct = v; TotemState.params-changed(); } }
+                            TotemSlider { label: "字数"; minimum: 3; maximum: 40; step: 1; value: TotemState.word-count; committed(v) => { TotemState.word-count = v; TotemState.params-changed(); } }
+                        }
+                        if TotemState.style-idx == 3: VerticalLayout {
+                            spacing: 4px;
+                            TotemSlider { label: "斜切"; minimum: 0; maximum: 8; step: 1; value: TotemState.slashes; committed(v) => { TotemState.slashes = v; TotemState.params-changed(); } }
+                            TotemSlider { label: "符号"; minimum: 0; maximum: 20; step: 1; value: TotemState.symbols; committed(v) => { TotemState.symbols = v; TotemState.params-changed(); } }
+                            TotemSlider { label: "深色"; minimum: 5; maximum: 50; step: 1; value: TotemState.dark-pct; shown-text: "" + TotemState.dark-pct + "%"; committed(v) => { TotemState.dark-pct = v; TotemState.params-changed(); } }
+                            TotemSlider { label: "留白"; minimum: 5; maximum: 40; step: 1; value: TotemState.light-pct; shown-text: "" + TotemState.light-pct + "%"; committed(v) => { TotemState.light-pct = v; TotemState.params-changed(); } }
+                        }
+
+                        HorizontalLayout {
+                            padding-top: 2px;
+                            TotemBtn { text: "换一种排布 (Seed " + TotemState.seed + ")"; horizontal-stretch: 1; clicked => { TotemState.next-seed(); } }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 1px; background: Theme.hair; }
+            HorizontalLayout {
+                spacing: 6px;
+                TotemBtn { text: "导出 SVG"; primary: true; enabled: TotemState.can-export && !TotemState.busy; horizontal-stretch: 1; clicked => { TotemState.export-svg(); } }
+                TotemBtn { text: "导出 PNG"; enabled: TotemState.can-export && !TotemState.busy; horizontal-stretch: 1; clicked => { TotemState.export-png(); } }
+                TotemBtn { text: TotemState.show-original ? "看矢量" : "看原图"; checked: TotemState.show-original; enabled: TotemState.has-image; clicked => { TotemState.toggle-compare(); } }
+            }
+        }
+    }
+
+    // Right preview stage
+    Surface {
+        horizontal-stretch: 1;
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+            HorizontalLayout {
+                spacing: 8px;
+                height: 24px;
+                Text {
+                    text: TotemState.status-text;
+                    color: TotemState.status-warn ? Theme.acc-tx : Theme.tx2;
+                    font-size: 12.5px;
+                    vertical-alignment: center;
+                    horizontal-stretch: 1;
+                    overflow: elide;
+                }
+                if TotemState.busy: Text { text: "转换中…"; color: Theme.acc-tx; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+                if TotemState.has-image && TotemState.show-original: Text { text: "原图对比"; color: Theme.acc-tx; font-size: 12px; font-weight: 700; vertical-alignment: center; }
+            }
+            Rectangle {
+                vertical-stretch: 1;
+                border-radius: 10px;
+                background: Theme.s2;
+                border-width: 1px;
+                border-color: Theme.hair;
+                clip: true;
+                if !TotemState.has-image: VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    Text {
+                        text: "本地纯 Rust 矢量化引擎 · 不上传任何图片";
+                        color: Theme.tx;
+                        font-size: 15px;
+                        font-weight: 700;
+                        horizontal-alignment: center;
+                    }
+                    Text {
+                        text: "点击左侧「选择图片」或「粘贴剪贴板图片」开始转换（支持 PNG / JPG / WebP / BMP）";
+                        color: Theme.tx2;
+                        font-size: 12.5px;
+                        horizontal-alignment: center;
+                    }
+                }
+                if TotemState.has-image: Image {
+                    width: parent.width - 16px;
+                    height: parent.height - 16px;
+                    x: 8px; y: 8px;
+                    source: TotemState.preview-image;
+                    image-fit: contain;
+                    opacity: TotemState.busy ? 0.55 : 1.0;
+                }
+            }
+        }
+    }
+}

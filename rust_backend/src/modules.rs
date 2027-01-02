@@ -5,13 +5,13 @@ use std::path::{Component, Path};
 
 const CORE: [&str; 4] = ["dashboard", "status", "agent-codex", "agent-monitor"];
 const DEFAULT_INSTALLED: &[&str] = &[
-    "ai-briefing", "ai-news", "ai-rankings", "ai-compare", "translate", "cleaner",
+    "ai-briefing", "ai-news", "ai-rankings", "ai-compare", "translate", "cleaner", "totem-glyph",
 ];
 const MODULES: &[(&str, &str)] = &[
     ("dashboard", "仪表盘"), ("ai-briefing", "每日要闻"), ("ai-news", "实时快讯"), ("ai-rankings", "模型天梯"), ("ai-compare", "模型对比"),
     ("agent-codex", "OpenAI 专区"), ("agent-monitor", "实时监控"),
     ("cleaner", "磁盘清理"),
-    ("nodes", "节点检测"), ("translate", "翻译引擎"), ("clipboard", "剪贴板历史"), ("status", "设置"), ("games", "Epic喜加一"),
+    ("nodes", "节点检测"), ("translate", "翻译引擎"), ("clipboard", "剪贴板历史"), ("totem-glyph", "图片转矢量"), ("status", "设置"), ("games", "Epic喜加一"),
 ];
 
 fn side_effect(id: &str) -> &'static str {
@@ -40,6 +40,7 @@ fn file_specs(id: &str) -> &'static [(Root, &'static str, &'static str, bool)] {
             (Root::Data, "clash_node_reports", "节点检测报告目录（含节点凭据）", true),
         ],
         "cleaner" => &[(Root::LocalAppData, "diskcleaner\\winapp2.ini", "winapp2 社区规则库（可重新下载）", false)],
+        "totem-glyph" => &[(Root::LocalAppData, "XiaoyuToolbox\\models\\totem", "图片转矢量人像漫画化模型（约 7.3 MB，可重新下载）", true)],
         "games" => &[(Root::Data, "epic_claimer_cache.json", "Epic 周免检测缓存与领取记录", false)],
         _ => &[],
     }
@@ -58,6 +59,7 @@ pub fn owner(path: &str) -> Option<&'static str> {
         ("/api/games/", "games"),
         ("/api/clipboard/", "clipboard"),
         ("/api/translate", "translate"),
+        ("/api/totem/", "totem-glyph"),
     ]
     .into_iter()
     .find(|(p, _)| path.starts_with(p))
@@ -81,6 +83,10 @@ fn current_ids(raw: &Value) -> Vec<String> {
             .collect(),
         None => DEFAULT_INSTALLED.iter().map(|s| (*s).to_owned()).collect(),
     }
+}
+
+pub fn installed(raw: &Value) -> Vec<String> {
+    current_ids(raw)
 }
 
 /// `raw` is the stored appearance file; a missing or damaged table means the default set.

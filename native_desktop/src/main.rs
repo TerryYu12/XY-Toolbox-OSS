@@ -20,6 +20,7 @@ mod utilities;
 mod account_views;
 mod settings;
 mod theme;
+mod totem;
 mod updater;
 
 slint::include_modules!();
@@ -200,18 +201,61 @@ enum Reply {
     HotkeysLoaded(services::Listing),
     HotkeyError(String),
     ModulesLoaded(services::Listing, Vec<settings::ModuleItemView>),
+    ModuleMutated(Result<(services::Listing, Vec<settings::ModuleItemView>, String), String>),
     QuotaLoaded(Result<settings::QuotaPaths, String>, Option<String>, bool),
     PopupScaleLoaded(Result<f32, String>, Option<String>, bool),
     SettingsSystemDone,
+    AiPromptLoaded(Result<(u16, String, String), String>),
 }
 // Load: page, days, query, choice, ticket
 enum Task {
     Section(account_views::Selection),
-    Utility(utilities::Request), Load(i32,i32,String,i32,i32), LoadDashboard(dash_prefs::Range,i32), Translate(String,i32,i32), Command(pages::Command), Copy(String), Scan(String), Epic(pages::Epic), Appearance(String,String,String), ClipboardMutation(String,String,bool,bool), Hotkey(String,String,String), QuotaSave(String,String,bool), PopupScaleSave(f32) }
+    Utility(utilities::Request), Load(i32,i32,String,i32,i32), LoadDashboard(dash_prefs::Range,i32), Translate(String,i32,i32), Command(pages::Command), Copy(String), Scan(String), Epic(pages::Epic), Appearance(String,String,String), ClipboardMutation(String,String,bool,bool), Hotkey(String,String,String), ModuleMutate(String,bool,bool), QuotaSave(String,String,bool), PopupScaleSave(f32) }
 type QueuedTask = (i32, Task);
+
+const PUBLIC_MODULE_PAGES: &[(usize, &str)] = &[
+    (2, "ai-briefing"), (3, "ai-news"), (4, "ai-rankings"), (5, "ai-compare"),
+    (6, "games"), (7, "clipboard"), (8, "cleaner"), (10, "translate"), (15, "nodes"),
+    (22, "totem-glyph"),
+];
+const DEFAULT_INSTALLED_PUBLIC: &[&str] = &[
+    "ai-briefing", "ai-news", "ai-rankings", "ai-compare", "translate", "cleaner", "totem-glyph",
+];
 
 thread_local! {
     static SETTINGS_MODULES: RefCell<Vec<settings::ModuleItemView>> = const { RefCell::new(Vec::new()) };
+    static SETTINGS_AI_PROMPT: RefCell<(String, String)> = const { RefCell::new((String::new(), String::new())) };
+    static FULL_NAV_LABELS: RefCell<Vec<slint::SharedString>> = const { RefCell::new(Vec::new()) };
+    static NAV_LAYOUT_REF: RefCell<Option<Rc<RefCell<theme::Layout>>>> = const { RefCell::new(None) };
+    static TOTEM_CTRL: RefCell<Option<Arc<totem::TotemController>>> = const { RefCell::new(None) };
+}
+
+fn page_module_id(idx: usize) -> Option<&'static str> {
+    if let Some(&(_, id)) = PUBLIC_MODULE_PAGES.iter().find(|(p, _)| *p == idx) {
+        return Some(id);
+    }
+    let extra = account_views::extra_entries();
+    idx.checked_sub(16).and_then(|off| extra.get(off).map(|(id, _)| *id))
+}
+
+fn apply_module_nav(ui: &MainWindow, installed: &[String]) {
+    let labels = FULL_NAV_LABELS.with(|full| {
+        full.borrow().iter().enumerate().map(|(idx, lbl)| {
+            if let Some(mod_id) = page_module_id(idx) {
+                if installed.iter().any(|x| x == mod_id) { lbl.clone() } else { slint::SharedString::default() }
+            } else {
+                lbl.clone()
+            }
+        }).collect::<Vec<_>>()
+    });
+    if labels.is_empty() { return; }
+    ui.set_nav_labels(labels.as_slice().into());
+    ui.set_nav_visible(nav_matches(&labels, ui.get_nav_query().as_str()).as_slice().into());
+    NAV_LAYOUT_REF.with(|cell| {
+        if let Some(layout) = cell.borrow().as_ref() {
+            show_nav(ui, &layout.borrow());
+        }
+    });
 }
 fn listing_to_entries(listing: services::Listing) -> (ModelRc<Entry>, String) {
     let rows = listing.rows.into_iter().map(|r| {
@@ -276,6 +320,7 @@ fn apply_module_groups(ui: &MainWindow, items: &[settings::ModuleItemView]) {
         let mods: Vec<SettingsModuleItem> = g.items.into_iter().map(|m| SettingsModuleItem {
             id: m.id.into(), name: m.name.into(), state: m.state.into(),
             installed: m.installed, core: m.core,
+            side_effect: m.side_effect.into(), data_count: m.data_files.len() as i32,
         }).collect();
         SettingsModuleGroup { key: g.key.into(), label: g.label.into(), count, items: mods.as_slice().into() }
     }).collect();
@@ -549,10 +594,12 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
     let cfg = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(24))).max_redirects(0).proxy(None).build();
     let http: ureq::Agent = cfg.into();
     let settings_http = settings::client(8);
+    let module_http = settings::client(35);
     let mut fp = String::new();
     let mut appearance_demo=fixture(services::Page::Settings);
     if let Some(t)=DEMO_THEME.get() {appearance_demo["config"]["theme"]=t.as_str().into();}
     let mut hotkey_demo=fixture(services::Page::Hotkeys);
+    let mut modules_demo=fixture(services::Page::ModuleState);
     let mut quota_demo=settings::fixture_quota_config();
     let mut popup_demo=settings::fixture_popup_scale();
     let mut epic_demo=fixture(services::Page::Epic);
@@ -561,16 +608,18 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
     while let Ok((revision,task)) = commands.recv() {
         let page = match &task {
             Task::Section(r)=>r.page,
-            Task::Utility(r)=>r.page, Task::Load(p,..)=>*p, Task::LoadDashboard(..)=>0, Task::Translate(..)=>10,Task::Command(c)=>c.page(), Task::Copy(..)=>7, Task::Scan(..)=>8,Task::Epic(..)=>6,Task::Appearance(..)=>9,Task::ClipboardMutation(..)=>7,Task::Hotkey(..)=>9,Task::QuotaSave(..)=>9,Task::PopupScaleSave(..)=>9 };
+            Task::Utility(r)=>r.page, Task::Load(p,..)=>*p, Task::LoadDashboard(..)=>0, Task::Translate(..)=>10,Task::Command(c)=>c.page(), Task::Copy(..)=>7, Task::Scan(..)=>8,Task::Epic(..)=>6,Task::Appearance(..)=>9,Task::ClipboardMutation(..)=>7,Task::Hotkey(..)=>9,Task::ModuleMutate(..)=>9,Task::QuotaSave(..)=>9,Task::PopupScaleSave(..)=>9 };
         let expected_choice = match &task {
             Task::Load(9, _, _, c, _) => Some(*c),
             Task::Appearance(..) => Some(0),
             Task::Hotkey(..) => Some(1),
+            Task::ModuleMutate(..) => Some(2),
             Task::QuotaSave(..) => Some(3),
             Task::PopupScaleSave(..) => Some(4),
             _ => None,
         };
         let clearing_appr_save = matches!(&task, Task::Appearance(..));
+        let clearing_module_save = matches!(&task, Task::ModuleMutate(..));
         let clearing_quota_save = matches!(&task, Task::QuotaSave(..));
         let clearing_popup_save = matches!(&task, Task::PopupScaleSave(..));
         let ticket = match &task { Task::Load(.., ticket)|Task::LoadDashboard(_, ticket)=>Some(*ticket), _=>None };
@@ -687,12 +736,45 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
                 })(),
             },
             Task::Load(9,_,_,2,_) => {
-                let data = if demo { Ok(fixture(services::Page::ModuleState)) } else { fetch::<serde_json::Value>(&http, port, "/api/modules/state") };
+                let data = if demo { Ok(modules_demo.clone()) } else { fetch::<serde_json::Value>(&http, port, "/api/modules/state") };
                 data.and_then(|v| {
                     let listing = services::Page::ModuleState.decode(&v)?;
                     let items = settings::parse_modules(&v)?;
                     Ok(Reply::ModulesLoaded(listing, items))
                 })
+            },
+            Task::ModuleMutate(id, install, delete_data) => {
+                let res = (|| -> Result<(services::Listing, Vec<settings::ModuleItemView>, String), String> {
+                    let note = if demo {
+                        if let Some(arr) = modules_demo["modules"].as_array_mut() {
+                            if let Some(m) = arr.iter_mut().find(|m| m["id"].as_str() == Some(id.as_str())) {
+                                m["installed"] = serde_json::json!(install);
+                            }
+                        }
+                        if install { format!("模拟 · 已安装 {id}") } else { format!("模拟 · 已卸载 {id}") }
+                    } else {
+                        let (path, body, fallback) = if install {
+                            ("/api/modules/install", serde_json::json!({"id": id}), "安装模块失败")
+                        } else {
+                            ("/api/modules/uninstall", serde_json::json!({"id": id, "deleteData": delete_data}), "卸载模块失败")
+                        };
+                        let (status, ack) = settings::post_json(&module_http, port, path, &body)?;
+                        if status != 200 || ack["ok"].as_bool() != Some(true) {
+                            return Err(settings::api_error_message(status, &ack, fallback));
+                        }
+                        let steps: Vec<&str> = ack["steps"].as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
+                        if steps.is_empty() {
+                            if install { format!("已安装 {id}") } else { format!("已卸载 {id}") }
+                        } else {
+                            steps.join("；")
+                        }
+                    };
+                    let data = if demo { modules_demo.clone() } else { fetch::<serde_json::Value>(&http, port, "/api/modules/state").map_err(str::to_owned)? };
+                    let listing = services::Page::ModuleState.decode(&data).map_err(str::to_owned)?;
+                    let items = settings::parse_modules(&data).map_err(str::to_owned)?;
+                    Ok((listing, items, note))
+                })();
+                Ok(Reply::ModuleMutated(res))
             },
             Task::Load(9,_,_,3,_) => {
                 let res = if demo {
@@ -767,6 +849,33 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
                 });
                 Ok(Reply::SettingsSystemDone)
             },
+            Task::Load(9, _, _, 5, _) => {
+                let res = if demo {
+                    let c = format!(
+                        "你可以直接调用本机小宇工具箱 HTTP API（http://127.0.0.1:{port}，勿走代理）：\n- Codex：`GET /api/codex/status` | `POST /api/codex/switch` `{{\"target\":\"big\"}}`\n- 图片转矢量：`POST /api/totem/convert` `{{\"input_path\":\"C:/in.png\",\"style\":\"shards\",\"format\":\"svg\"}}`"
+                    );
+                    let f = format!(
+                        "演示提示词（实际将根据本机已安装模块与端口 {port} 动态生成）。\n\n{c}"
+                    );
+                    Ok((port, c, f))
+                } else {
+                    settings::get_json(&settings_http, port, &format!("/api/toolbox/ai_prompt?port={port}")).and_then(|(st, v)| {
+                        if st != 200 {
+                            Err(settings::api_error_message(st, &v, "读取 AI 调用提示词失败"))
+                        } else {
+                            let p = v["port"].as_u64().unwrap_or(port as u64) as u16;
+                            let compact = v["compact"].as_str().unwrap_or("").to_owned();
+                            let full = v["full"].as_str().unwrap_or("").to_owned();
+                            if compact.is_empty() && full.is_empty() {
+                                Err("提示词返回为空".into())
+                            } else {
+                                Ok((p, compact, full))
+                            }
+                        }
+                    })
+                };
+                Ok(Reply::AiPromptLoaded(res))
+            },
             Task::PopupScaleSave(scale) => {
                 let res = settings::popup_scale_request(scale).map_err(str::to_owned).and_then(|body| {
                     if demo {
@@ -824,7 +933,7 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
                     Err(_)=>Ok(Reply::ClipboardMutation(None,"已收到操作应答；状态未确认，请刷新".into())),
                 }
             }),
-            Task::Load(p,_,_,k,_) if (matches!(p,13|14)||p>=16)&&k>=100 => account_views::Selection::read(p,k-100).run(demo,port),
+            Task::Load(p,_,_,k,_) if (matches!(p,13|14)||(16..=20).contains(&p))&&k>=100 => account_views::Selection::read(p,k-100).run(demo,port),
             Task::Load(p,_,q,k,_) => services::Page::from_id(p,k).and_then(|v| v.path(&q,k).map(|path|(v,path)))
                 .ok_or("当前页面不需要读取接口").and_then(|(p,path)| {
                     if demo {p.decode(&fixture(p)).map(Reply::Listing)}
@@ -852,6 +961,7 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
         if weak.upgrade_in_event_loop(move |ui| {
             // Release mutation locks even if the user switched away while a save was in flight.
             if clearing_appr_save { ui.set_settings_appr_saving(false); }
+            if clearing_module_save { ui.set_settings_module_saving(false); }
             if clearing_quota_save { ui.set_settings_quota_saving(false); }
             if clearing_popup_save { ui.set_settings_popup_saving(false); }
             // A superseded read must not release the page that replaced it.
@@ -902,10 +1012,48 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
                 },
                 Ok(Reply::ModulesLoaded(l, items)) if ui.get_page() == 9 && ui.get_choice() == 2 => {
                     let (rows, note) = listing_to_entries(l);
+                    if !demo {
+                        let installed: Vec<String> = items.iter().filter(|m| m.installed).map(|m| m.id.clone()).collect();
+                        apply_module_nav(&ui, &installed);
+                    }
                     SETTINGS_MODULES.with(|store| *store.borrow_mut() = items.clone());
                     apply_module_groups(&ui, &items);
                     show_panel_rows(&ui, rows);
                     ui.set_panel_status(if demo { "示例数据".into() } else { format!("已同步 · {note}").into() });
+                },
+                Ok(Reply::ModuleMutated(res)) if ui.get_page() == 9 && ui.get_choice() == 2 => {
+                    ui.set_module_dialog_open(false);
+                    ui.set_module_dialog_delete_data(false);
+                    match res {
+                        Ok((l, items, note)) => {
+                            let (rows, _) = listing_to_entries(l);
+                            if !demo {
+                                let installed: Vec<String> = items.iter().filter(|m| m.installed).map(|m| m.id.clone()).collect();
+                                apply_module_nav(&ui, &installed);
+                                if !installed.iter().any(|x| x == "totem-glyph") {
+                                    TOTEM_CTRL.with(|cell| {
+                                        if let Some(ctrl) = cell.borrow().as_ref() {
+                                            ctrl.clear(&ui);
+                                        }
+                                    });
+                                    if ui.get_page() == 22 {
+                                        ui.invoke_navigate(0);
+                                    }
+                                }
+                            }
+                            SETTINGS_MODULES.with(|store| *store.borrow_mut() = items.clone());
+                            apply_module_groups(&ui, &items);
+                            show_panel_rows(&ui, rows);
+                            ui.set_settings_module_status_warn(false);
+                            ui.set_settings_module_status(note.clone().into());
+                            ui.set_panel_status(note.into());
+                        }
+                        Err(err) => {
+                            ui.set_settings_module_status_warn(true);
+                            ui.set_settings_module_status(err.clone().into());
+                            ui.set_panel_status(err.into());
+                        }
+                    }
                 },
                 Ok(Reply::QuotaLoaded(res, note, is_save)) if ui.get_page() == 9 && ui.get_choice() == 3 => {
                     match res {
@@ -944,6 +1092,25 @@ fn worker(demo: bool, port: u16, commands: mpsc::Receiver<QueuedTask>, weak: sli
                 },
                 Ok(Reply::SettingsSystemDone) if ui.get_page() == 9 && ui.get_choice() == 4 => {
                     ui.set_panel_status(if demo { "示例数据".into() } else { "已同步 · 浮窗与本机状态".into() });
+                },
+                Ok(Reply::AiPromptLoaded(res)) if ui.get_page() == 9 && ui.get_choice() == 5 => {
+                    match res {
+                        Ok((p, compact, full)) => {
+                            let shown = if ui.get_settings_ai_prompt_compact() { compact.clone() } else { full.clone() };
+                            SETTINGS_AI_PROMPT.with(|slot| *slot.borrow_mut() = (compact, full));
+                            ui.set_settings_ai_prompt_port(p as i32);
+                            ui.set_settings_ai_prompt_text(shown.into());
+                            ui.set_settings_ai_prompt_ready(true);
+                            ui.set_settings_ai_prompt_status(Default::default());
+                            ui.set_panel_status(if demo { "示例数据 · AI 接入提示词".into() } else { "已按当前安装模块生成提示词".into() });
+                        }
+                        Err(err) => {
+                            ui.set_settings_ai_prompt_ready(false);
+                            ui.set_settings_ai_prompt_text(Default::default());
+                            ui.set_settings_ai_prompt_status(err.clone().into());
+                            ui.set_panel_status(err.into());
+                        }
+                    }
                 },
                 Ok(Reply::Listing(l) | Reply::Copied(Some(l)) | Reply::ClipboardMutation(Some(l),_)) if ui.get_page() == page => {
                     let rows=l.rows.into_iter().map(|r| {
@@ -1611,7 +1778,7 @@ fn nav_matches(labels:&[slint::SharedString],query:&str)->Vec<i32> {
 }
 
 const NAV_GROUPS:[(&str,&str,&[i32]);6]=[("overview","总览",&[0]),("ai","AI 专区",&[2,3,4,5]),("agent","Agent 专区",&[16,13,14,1,17,18,19,20]),
-    ("games","游戏专区",&[6]),("tools","实用工具",&[8,21,15,10,7]),("system","系统",&[9])];
+    ("games","游戏专区",&[6]),("tools","实用工具",&[8,21,15,10,7,22]),("system","系统",&[9])];
 /// Searching and the narrow rail ignore collapsed groups, as in the web UI.
 fn nav_groups(visible:&[i32],collapsed:&std::collections::BTreeSet<String>,show_all:bool)->Vec<NavGroup> {
     NAV_GROUPS.iter().filter_map(|(key,label,items)| {
@@ -1756,11 +1923,31 @@ fn main() -> Result<(), slint::PlatformError> {
     );
     let nav_layout=layout.clone();
     account_views::register(&ui,demo);
-    let nav_labels=ui.get_nav_labels().iter().collect::<Vec<_>>();
-    ui.set_nav_visible(nav_matches(&nav_labels,"").as_slice().into());
-    show_nav(&ui,&layout.borrow());
+    let totem_ctrl = totem::install(&ui, port, demo);
+    TOTEM_CTRL.with(|cell| *cell.borrow_mut() = Some(totem_ctrl.clone()));
+    let mut full_labels = ui.get_nav_labels().iter().collect::<Vec<_>>();
+    for (i, (_, name)) in account_views::extra_entries().into_iter().enumerate() {
+        if let Some(slot) = full_labels.get_mut(16 + i) {
+            *slot = name.into();
+        }
+    }
+    while full_labels.len() <= 22 {
+        full_labels.push(Default::default());
+    }
+    full_labels[22] = "图片转矢量".into();
+    FULL_NAV_LABELS.with(|f| *f.borrow_mut() = full_labels);
+    NAV_LAYOUT_REF.with(|cell| *cell.borrow_mut() = Some(layout.clone()));
+    if !demo {
+        let initial = account_views::installed_ids().unwrap_or_else(|| DEFAULT_INSTALLED_PUBLIC.iter().map(|s| (*s).to_owned()).collect());
+        apply_module_nav(&ui, &initial);
+    } else {
+        let labels = ui.get_nav_labels().iter().collect::<Vec<_>>();
+        ui.set_nav_visible(nav_matches(&labels,"").as_slice().into());
+        show_nav(&ui,&layout.borrow());
+    }
     let nav_weak=ui.as_weak();ui.on_filter_nav(move||{if let Some(u)=nav_weak.upgrade(){
-        u.set_nav_visible(nav_matches(&nav_labels,u.get_nav_query().as_str()).as_slice().into());
+        let cur=u.get_nav_labels().iter().collect::<Vec<_>>();
+        u.set_nav_visible(nav_matches(&cur,u.get_nav_query().as_str()).as_slice().into());
         show_nav(&u,&nav_layout.borrow());
     }});
     let w=ui.as_weak();let state=layout.clone();ui.on_toggle_group(move|key|{if let Some(u)=w.upgrade(){
@@ -1803,11 +1990,25 @@ fn main() -> Result<(), slint::PlatformError> {
                     if ui.get_loading() {ui.set_load_ticket(ui.get_load_ticket().wrapping_add(1));ui.set_loading(false);ui.set_busy(false);}
                     return;
                 }
+                if page == 22 {
+                    let range = ar.get();
+                    last.set(Instant::now());
+                    target.set((page, range));
+                    pending.set(false);
+                    if ui.get_loading() {
+                        ui.set_load_ticket(ui.get_load_ticket().wrapping_add(1));
+                        ui.set_loading(false);
+                        ui.set_busy(false);
+                    }
+                    ui.set_panel_status(Default::default());
+                    TotemState::get(&ui).invoke_refresh_models();
+                    return;
+                }
                 if !may_load(ui.get_busy(),ui.get_loading(),target.get().0,page,reads.load(Ordering::Relaxed)) {pending.set(true);return;}
                 let ticket=ui.get_load_ticket().wrapping_add(1);
                 let range=ar.get();
                 let inner = if page==0 { Task::LoadDashboard(range, ticket) } else { Task::Load(page,ui.get_days(),if page==4 {pages::board_id(&ui)}else{ui.get_query().to_string()},ui.get_choice(),ticket) };
-                let inner=if page>=16 || (matches!(page,13|14)&&ui.get_section_mode()){
+                let inner=if (16..=20).contains(&page) || (matches!(page,13|14)&&ui.get_section_mode()){
                     Task::Load(page,ui.get_days(),String::new(),ui.get_choice()+100,ticket)
                 }else{inner};
                 let task=(ui.get_view_revision(), inner);
@@ -1868,10 +2069,13 @@ fn main() -> Result<(), slint::PlatformError> {
         u.set_auto_confirmed(false);u.set_epic_progress(Default::default());u.set_clip_key(Default::default());
         u.set_api_secret(Default::default());u.set_baidu_secret(Default::default());
         if p==10 {u.set_translation(Default::default());u.set_engine(0);u.set_trans_tab(0);}
+        if p==22 { totem_ctrl.on_enter(&u); }
         if p==9 {
             u.set_settings_appr_notice(Default::default()); u.set_settings_hotkey_error(Default::default());
             u.set_settings_hotkey_rows(ModelRc::default()); u.set_settings_module_query(Default::default());
             u.set_settings_module_groups(ModelRc::default()); u.set_settings_module_total(0); u.set_settings_module_shown(0);
+            u.set_settings_module_status(Default::default()); u.set_settings_module_status_warn(false);
+            u.set_settings_module_saving(false); u.set_module_dialog_open(false); u.set_module_dialog_delete_data(false);
             SETTINGS_MODULES.with(|store| store.borrow_mut().clear());
             u.set_settings_card_opacity_known(false); u.set_settings_card_blur_known(false);
             u.set_settings_bg_state("不可用".into()); u.set_settings_bg_opacity("暂无数据".into());
@@ -1883,6 +2087,10 @@ fn main() -> Result<(), slint::PlatformError> {
             u.set_settings_service_items(ModelRc::default()); u.set_settings_health_summary("暂无数据".into());
             u.set_settings_health_summary_level(0); u.set_settings_health_status(Default::default());
             u.set_settings_source_items(ModelRc::default());
+            u.set_settings_ai_prompt_compact(true); u.set_settings_ai_prompt_text(Default::default());
+            u.set_settings_ai_prompt_status(Default::default()); u.set_settings_ai_prompt_port(port as i32);
+            u.set_settings_ai_prompt_ready(false);
+            SETTINGS_AI_PROMPT.with(|slot| *slot.borrow_mut() = (String::new(), String::new()));
         }
         u.set_panel_status(if p==10 {"默认使用本地引擎，切换后按所选引擎发送".into()}else{"等待本机数据".into()});
         u.set_panel_detail(Default::default()); u.set_panel_key(Default::default()); u.set_panel_subtitle(Default::default()); u.set_panel_title(Default::default()); update_briefing_navigation(&u); u.set_claim_confirmed(false); AiEpicState::get(&u).set_compare_filter(Default::default()); *nav_pins.borrow_mut()=PinnedModels::default();display_comparison(&u,&nav_pins.borrow()); k(); dash_nav.on_page_changed(&u, p); } });
@@ -2023,11 +2231,53 @@ fn main() -> Result<(), slint::PlatformError> {
             u.set_choice(idx);
             u.set_settings_appr_notice(Default::default());
             u.set_settings_hotkey_error(Default::default());
+            u.set_settings_module_status(Default::default());
+            u.set_settings_module_status_warn(false);
+            u.set_module_dialog_open(false);
+            u.set_module_dialog_delete_data(false);
+            u.set_settings_ai_prompt_status(Default::default());
             u.invoke_refresh();
         }
     }});
     let w=ui.as_weak(); ui.on_filter_settings_modules(move||{if let Some(u)=w.upgrade(){
         SETTINGS_MODULES.with(|store| apply_module_groups(&u, &store.borrow()));
+    }});
+    let w=ui.as_weak(); let mod_tx=tx.clone(); ui.on_install_module(move|id|{if let Some(u)=w.upgrade(){
+        if u.get_page()!=9||u.get_choice()!=2||u.get_busy()||u.get_settings_module_saving(){return;}
+        let id = id.to_string();
+        if mod_tx.send((u.get_view_revision(),Task::ModuleMutate(id,true,false))).is_ok(){
+            u.set_settings_module_saving(true);u.set_busy(true);
+            u.set_settings_module_status_warn(false);
+            u.set_settings_module_status("正在安装并恢复模块…".into());
+        }
+    }});
+    let w=ui.as_weak(); ui.on_request_uninstall_module(move|id|{if let Some(u)=w.upgrade(){
+        if u.get_page()!=9||u.get_choice()!=2||u.get_busy()||u.get_settings_module_saving(){return;}
+        let target = SETTINGS_MODULES.with(|store| store.borrow().iter().find(|m| m.id == id.as_str()).cloned());
+        let Some(m) = target.filter(|m| !m.core && m.installed) else {return;};
+        let files: Vec<slint::SharedString> = m.data_files.into_iter().map(Into::into).collect();
+        u.set_module_dialog_id(m.id.into());
+        u.set_module_dialog_name(m.name.into());
+        u.set_module_dialog_side_effect(m.side_effect.into());
+        u.set_module_dialog_files(files.as_slice().into());
+        u.set_module_dialog_delete_data(false);
+        u.set_module_dialog_open(true);
+    }});
+    let w=ui.as_weak(); ui.on_cancel_uninstall_module(move||{if let Some(u)=w.upgrade(){
+        if !u.get_settings_module_saving(){
+            u.set_module_dialog_open(false);
+            u.set_module_dialog_delete_data(false);
+        }
+    }});
+    let w=ui.as_weak(); let mod_tx=tx.clone(); ui.on_confirm_uninstall_module(move||{if let Some(u)=w.upgrade(){
+        if u.get_page()!=9||u.get_choice()!=2||u.get_busy()||u.get_settings_module_saving()||!u.get_module_dialog_open(){return;}
+        let id = u.get_module_dialog_id().to_string();
+        let del = u.get_module_dialog_delete_data();
+        if mod_tx.send((u.get_view_revision(),Task::ModuleMutate(id,false,del))).is_ok(){
+            u.set_settings_module_saving(true);u.set_busy(true);
+            u.set_settings_module_status_warn(false);
+            u.set_settings_module_status("正在卸载并停止相关后台实体…".into());
+        }
     }});
     let w=ui.as_weak(); let quota_tx=tx.clone(); ui.on_save_quota_config(move|codex,claude,clear|{if let Some(u)=w.upgrade(){
         if u.get_page()!=9||u.get_choice()!=3||u.get_busy()||u.get_settings_quota_saving()||!u.get_settings_quota_ready(){return;}
@@ -2041,6 +2291,27 @@ fn main() -> Result<(), slint::PlatformError> {
         if (snapped - u.get_settings_popup_scale()).abs() < 0.001 {return;}
         if popup_tx.send((u.get_view_revision(),Task::PopupScaleSave(snapped))).is_ok(){
             u.set_settings_popup_saving(true);u.set_busy(true);
+        }
+    }});
+    let w=ui.as_weak(); ui.on_set_ai_prompt_compact(move|compact|{if let Some(u)=w.upgrade(){
+        u.set_settings_ai_prompt_compact(compact);
+        SETTINGS_AI_PROMPT.with(|slot| {
+            let (c, f) = &*slot.borrow();
+            let text = if compact { c } else { f };
+            if !text.is_empty() {
+                u.set_settings_ai_prompt_text(text.as_str().into());
+            }
+        });
+        u.set_settings_ai_prompt_status(Default::default());
+    }});
+    let w=ui.as_weak(); ui.on_copy_ai_prompt(move||{if let Some(u)=w.upgrade(){
+        let text = u.get_settings_ai_prompt_text().to_string();
+        if text.is_empty() { return; }
+        let chars = text.chars().count();
+        if crate::selection::write_text(&text) {
+            u.set_settings_ai_prompt_status(format!("已复制到剪贴板（{chars} 字），可直接发给 AI 对话").into());
+        } else {
+            u.set_settings_ai_prompt_status("写入剪贴板失败，请重试".into());
         }
     }});
     let w=ui.as_weak(); ui.on_clipboard_filter(move || {if let Some(u)=w.upgrade(){if u.get_page()==7{u.set_clipboard_delete_confirmed(false);u.set_clipboard_clear_confirmed(false);filter_clipboard(&u);}}});

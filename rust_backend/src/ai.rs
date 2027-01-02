@@ -53,6 +53,17 @@ impl Library {
         Some(v)
     }
 
+    /// Drops parsed JSON caches from RAM when their modules are uninstalled.
+    pub fn evict(&self, names: &[&'static str]) {
+        let mut files = self.files.lock().unwrap_or_else(|e| e.into_inner());
+        for name in names {
+            files.remove(name);
+        }
+        if files.is_empty() {
+            files.shrink_to_fit();
+        }
+    }
+
     /// `/api/ai/image`: some sites forbid embedding their pictures in other pages, so this service fetches them.
     pub fn picture(&self, src: &str) -> Result<(&'static str, Vec<u8>), (u16, Value)> {
         let recorded = |host: &str| ["ai_news_cache.json", "ai_briefings_cache.json"].iter().any(|f| self.file(f).is_some_and(|c| c["image_hosts"].as_array().is_some_and(|l| l.iter().any(|h| h == host))));

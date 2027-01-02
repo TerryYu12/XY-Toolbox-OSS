@@ -6,14 +6,17 @@ use std::{path::PathBuf,sync::mpsc::Sender};
 
 const EXTRA:&[(&str,&str,&str,&str)]=&[
 ];
-fn installed()->Option<Vec<String>>{
+pub fn installed_ids()->Option<Vec<String>>{
     let file=PathBuf::from(std::env::var_os("LOCALAPPDATA")?).join("XiaoyuToolbox/appearance.json");
     let data:Value=serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
     Some(data["modules"]["installed"].as_array()?.iter().filter_map(Value::as_str).map(str::to_owned).collect())
 }
+pub fn extra_entries()->Vec<(&'static str,&'static str)>{
+    EXTRA.iter().map(|(id,name,_,_)|(*id,*name)).collect()
+}
 fn strings(slice:&[SharedString])->ModelRc<SharedString>{slice.into()}
 pub fn register(u:&MainWindow,demo:bool){
-    let ids=if demo{None}else{installed()};
+    let ids=if demo{None}else{installed_ids()};
     let mut labels=u.get_nav_labels().iter().collect::<Vec<_>>();
     let mut marks=u.get_nav_marks().iter().collect::<Vec<_>>();
     let mut notes=u.get_page_notes().iter().collect::<Vec<_>>();
@@ -22,6 +25,15 @@ pub fn register(u:&MainWindow,demo:bool){
         labels.push(if show{(*name).into()}else{SharedString::default()});
         marks.push((*mark).into());notes.push((*note).into());
     }
+    while labels.len() < 22 {
+        labels.push(SharedString::default());
+        marks.push(SharedString::default());
+        notes.push(SharedString::default());
+    }
+    let show_totem = demo || ids.as_ref().map_or(true, |v| v.iter().any(|s| s == "totem-glyph"));
+    labels.push(if show_totem { "图片转矢量".into() } else { SharedString::default() });
+    marks.push("ico:totem".into());
+    notes.push("本地图片转 SVG 矢量图与风格化海报（5 种风格）".into());
     notes[13]="按来源查看用量或进入 Codex 账号管理".into();
     notes[14]="按来源查看用量或进入 Antigravity 账号管理".into();
     u.set_nav_labels(strings(&labels));u.set_nav_marks(strings(&marks));u.set_page_notes(strings(&notes));
@@ -228,7 +240,7 @@ pub fn install(ui:&MainWindow,tx:&Sender<QueuedTask>){
         if matches!(page,13|14) && (action=="usage"||action=="profiles") && !u.get_busy(){
             u.set_section_mode(action=="profiles");u.set_section_confirm(false);super::show_panel_rows(&u,ModelRc::default());u.invoke_refresh();return;
         }
-        if !(matches!(page,13|14)&&u.get_section_mode()||page>=16)||u.get_busy(){return;}
+        if !(matches!(page,13|14)&&u.get_section_mode()||(16..=20).contains(&page))||u.get_busy(){return;}
         if !u.get_section_confirm(){return;}
         let row=u.get_panel_rows().iter().find(|r|r.key==u.get_panel_key());
         let mut op=Selection::read(page,u.get_choice());

@@ -77,7 +77,14 @@ impl History {
     }
     pub fn follow_module(&self, installed: bool) {
         let mut s = self.state();
-        if installed && !s.active { *s = State::load(&self.store); } else if !installed { s.active = false; }
+        if installed && !s.active {
+            *s = State::load(&self.store);
+        } else if !installed {
+            s.active = false;
+            s.items.clear();
+            s.items.shrink_to_fit();
+            s.skip = None;
+        }
     }
     pub fn poll(&self) {
         { let s = self.state(); if !s.active || !s.enabled { return; } }

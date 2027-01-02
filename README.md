@@ -226,6 +226,7 @@ cargo run --release --manifest-path rust_backend\Cargo.toml --bin package_oss_zi
 |---|---|
 | `native_desktop/` | Slint 桌面窗口、托盘、热键、翻译浮窗、OCR |
 | `rust_backend/` | 本机服务：用量统计、额度、账号切换、资讯榜单、清理、节点检测 |
+| `totem_kernels/` | 纯 Rust 图片转矢量、DCT-Net 人像漫改与风格化海报核心库 |
 
 2.6.0 及更早的 Python 版在 git 历史里。
 
@@ -266,6 +267,8 @@ cargo run --release --manifest-path rust_backend\Cargo.toml --bin package_oss_zi
 | [NaHSIT/Antigravity-Usage](https://github.com/NaHSIT/Antigravity-Usage) | Antigravity 配额查询方法参照（见 `rust_backend/src/antigravity_switcher.rs`） |
 | [change-42-yhmm/quota-float](https://github.com/change-42-yhmm/quota-float) | Codex/Claude 额度查询协议参照（wham/usage、oauth/usage 端点与凭据解析，见 `rust_backend/src/quota.rs`） |
 | [spin311/epic-free-games-claim](https://github.com/spin311/epic-free-games-claim)（GPL-3.0） / [siajdfvty/EpicAutoClaim](https://github.com/siajdfvty/EpicAutoClaim)（AGPL-3.0） / [vogler/free-games-claimer](https://github.com/vogler/free-games-claimer)（AGPL-3.0） | 仅在公开信息层面参考 Epic 公开接口用法、0 元结算校验、CTA 拥有状态隔离与换页 slug 对齐思路，未采用其代码（纯 Rust 洁净重实现于 `rust_backend/src/epic.rs`、`native_desktop/src/claim.rs`） |
+| [TerryYu12/totem-glyph](https://github.com/TerryYu12/totem-glyph)（MIT） / [DCT-Net](https://github.com/menyifang/DCT-Net)（Apache-2.0） / [Bodoni Moda](https://github.com/indestructible-type/Bodoni)（SIL OFL 1.1） | 纯本地图片转 SVG 矢量图与海报引擎（`totem_kernels/`）；人像漫画化量化权重按需下载至用户目录 |
+| [resvg](https://github.com/linebender/resvg) / [fontdb](https://github.com/RazrFalcon/fontdb)（Apache-2.0 / MIT） | 原生端 SVG 预览与全分辨率 PNG 导出栅格化 |
 
 完整依赖版本见 `native_desktop/Cargo.lock` 与 `rust_backend/Cargo.lock`。
 

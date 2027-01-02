@@ -29,8 +29,9 @@ pub fn sync_all(
 
 // ---------- 1. Briefings (每日要闻) ----------
 
-/// Invisible mark in front of a section's heading, so that long ones and those without text below are told apart from prose.
+/// Invisible marks before a section's heading and link, so that long ones and those without text below are told apart from prose.
 pub const HEADING: char = '\u{2063}';
+pub const LINK: char = '\u{2064}';
 
 pub fn parse_briefing_parts(detail: &str, category: &str) -> (String, Vec<BriefingSection>) {
     let blocks: Vec<&str> = detail
@@ -42,15 +43,29 @@ pub fn parse_briefing_parts(detail: &str, category: &str) -> (String, Vec<Briefi
         return (String::new(), Vec::new());
     }
     if let Some(first) = blocks.iter().position(|b| b.starts_with(HEADING)) {
-        let mut sections: Vec<(String, Vec<&str>)> = Vec::new();
+        let mut sections: Vec<(String, String, Vec<&str>)> = Vec::new();
         for b in &blocks[first..] {
-            match (b.strip_prefix(HEADING), sections.last_mut()) {
-                (Some(h), _) => sections.push((h.to_owned(), Vec::new())),
-                (None, Some(s)) => s.1.push(b),
-                (None, None) => {}
+            if let Some(h) = b.strip_prefix(HEADING) {
+                sections.push((h.to_owned(), String::new(), Vec::new()));
+            } else if let Some(u) = b.strip_prefix(LINK) {
+                if let Some(s) = sections.last_mut() {
+                    if s.1.is_empty() && crate::pages::web_url(u) {
+                        s.1 = u.to_owned();
+                    }
+                }
+            } else if let Some(s) = sections.last_mut() {
+                s.2.push(b);
             }
         }
-        let sections = sections.into_iter().map(|(h, body)| BriefingSection { category: Default::default(), heading: h.into(), body: body.join("\n\n").into() }).collect();
+        let sections = sections
+            .into_iter()
+            .map(|(h, url, body)| BriefingSection {
+                category: Default::default(),
+                heading: h.into(),
+                body: body.join("\n\n").into(),
+                url: url.into(),
+            })
+            .collect();
         return (blocks[..first].join("\n\n"), sections);
     }
     let lead = blocks[0].to_owned();
@@ -82,6 +97,7 @@ pub fn parse_briefing_parts(detail: &str, category: &str) -> (String, Vec<Briefi
                 category: cat.into(),
                 heading: cur.into(),
                 body: body_parts.join("\n\n").into(),
+                url: Default::default(),
             });
             i = j;
         } else {
@@ -89,6 +105,7 @@ pub fn parse_briefing_parts(detail: &str, category: &str) -> (String, Vec<Briefi
                 category: cat.into(),
                 heading: format!("要点 {}", sections.len() + 1).into(),
                 body: cur.into(),
+                url: Default::default(),
             });
             i += 1;
         }
@@ -1430,11 +1447,11 @@ mod tests {
         assert_eq!(secs[0].heading.as_str(), "Qwen 发布新版");
         assert_eq!(secs[0].body.as_str(), "支持长上下文。");
         assert_eq!(secs[1].heading.as_str(), "Agent 协议更新");
-        // Marked headings: no summary, one that ends like a sentence, one without text.
-        let (lead, secs) = parse_briefing_parts("\u{2063}纯国产的！\n\n\u{2063}第二条\n\n正文一。\n\n正文二", "要闻");
+        // Marked headings and links: safe URLs attach, unsafe URLs are dropped.
+        let (lead, secs) = parse_briefing_parts("\u{2063}纯国产的！\n\n\u{2064}https://example.com/a\n\n\u{2063}第二条\n\n\u{2064}javascript:alert(1)\n\n正文一。\n\n正文二", "要闻");
         assert_eq!((lead.as_str(), secs.len()), ("", 2));
-        assert_eq!((secs[0].heading.as_str(), secs[0].body.as_str()), ("纯国产的！", ""));
-        assert_eq!((secs[1].heading.as_str(), secs[1].body.as_str()), ("第二条", "正文一。\n\n正文二"));
+        assert_eq!((secs[0].heading.as_str(), secs[0].body.as_str(), secs[0].url.as_str()), ("纯国产的！", "", "https://example.com/a"));
+        assert_eq!((secs[1].heading.as_str(), secs[1].body.as_str(), secs[1].url.as_str()), ("第二条", "正文一。\n\n正文二", ""));
     }
 
     #[test]

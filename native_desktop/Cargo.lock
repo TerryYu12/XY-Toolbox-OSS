@@ -4733,6 +4733,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
+name = "totem-kernels"
+version = "0.1.0"
+
+[[package]]
 name = "tracing"
 version = "0.1.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5896,11 +5900,14 @@ name = "xiaoyu-native-preview"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "fontdb",
  "image",
+ "resvg",
  "serde",
  "serde_json",
  "slint",
  "slint-build",
+ "totem-kernels",
  "ureq",
  "webview2-com",
  "windows 0.62.2",
@@ -5957,10 +5964,14 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "flate2",
+ "fontdb",
+ "image",
  "regex",
+ "resvg",
  "roxmltree",
  "rusqlite",
  "serde_json",
+ "totem-kernels",
  "windows 0.62.2",
  "windows-sys 0.61.2",
  "zstd",

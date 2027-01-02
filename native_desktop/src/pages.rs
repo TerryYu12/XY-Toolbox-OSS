@@ -387,6 +387,12 @@ pub fn install(ui:&MainWindow,tx:&Sender<QueuedTask>,port:u16){
         else if !open(&u.get_item_link()){u.set_panel_status("无法打开链接".into());}
     });
     let weak=ui.as_weak();
+    crate::AiEpicState::get(ui).on_open_briefing_url(move|url|if let Some(u)=weak.upgrade(){
+        if u.get_page()!=2 || url.is_empty(){return;}
+        if u.get_demo(){u.set_panel_status("演示模式不打开外部网页".into());}
+        else if !open(&url){u.set_panel_status("无法打开链接".into());}
+    });
+    let weak=ui.as_weak();
     ui.on_copy_translation(move||if let Some(u)=weak.upgrade(){
         if u.get_page()!=10||u.get_translation().is_empty(){return;}
         if u.get_demo() {u.set_panel_status("已模拟复制".into());return;}

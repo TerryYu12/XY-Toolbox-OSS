@@ -248,7 +248,7 @@ pub fn module_group_key(id: &str) -> &'static str {
         "agent" | "agent-codex" | "agent-antigravity" | "agent-monitor" | "agent-qcode"
         | "agent-mimo" | "agent-workbuddy" | "agent-opencode" | "agent-beautify" => "agent",
         "games" => "games",
-        "cleaner" | "a6-monitor" | "nodes" | "translate" | "clipboard" => "tools",
+        "cleaner" | "a6-monitor" | "nodes" | "translate" | "clipboard" | "totem-glyph" => "tools",
         "status" => "system",
         _ => "other",
     }
@@ -270,6 +270,8 @@ pub struct ModuleItemView {
     pub state: String,
     pub core: bool,
     pub installed: bool,
+    pub side_effect: String,
+    pub data_files: Vec<String>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -279,7 +281,7 @@ pub struct ModuleGroupView {
     pub items: Vec<ModuleItemView>,
 }
 
-/// Parses read-only module state without exposing `dataFiles` or `sideEffect`.
+/// Parses module state; core modules never expose `dataFiles` or `sideEffect`.
 pub fn parse_modules(data: &Value) -> Result<Vec<ModuleItemView>, &'static str> {
     if !data.is_object() || data["ok"].as_bool() == Some(false) {
         return Err("模块状态接口返回异常");
@@ -305,6 +307,25 @@ pub fn parse_modules(data: &Value) -> Result<Vec<ModuleItemView>, &'static str> 
         } else {
             "未安装"
         };
+        let side_effect = if core {
+            String::new()
+        } else {
+            clipped_text(m["sideEffect"].as_str().unwrap_or("").trim(), 300)
+        };
+        let data_files = if core {
+            Vec::new()
+        } else {
+            m["dataFiles"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .take(16)
+                .filter_map(|f| f["path"].as_str())
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| clipped_text(s, 100))
+                .collect()
+        };
         out.push(ModuleItemView {
             id: clipped_text(id, 64),
             name: clipped_text(display_name, 64),
@@ -313,6 +334,8 @@ pub fn parse_modules(data: &Value) -> Result<Vec<ModuleItemView>, &'static str> 
             state: state.to_owned(),
             core,
             installed: core || installed,
+            side_effect,
+            data_files,
         });
     }
     Ok(out)
@@ -758,7 +781,7 @@ mod tests {
             "ok": true,
             "modules": [
                 {"id": "dashboard", "name": "仪表盘", "core": true, "installed": true, "dataFiles": [{"path": "secret"}]},
-                {"id": "ai-news", "name": "实时快讯", "core": false, "installed": true},
+                {"id": "ai-news", "name": "实时快讯", "core": false, "installed": true, "sideEffect": "停止定时抓取", "dataFiles": [{"path": "实时快讯缓存"}]},
                 {"id": "fixture", "name": "合成模块", "core": false, "installed": false},
                 {"id": "broken", "name": "缺少字段"}
             ]
@@ -766,6 +789,8 @@ mod tests {
         .unwrap();
         assert_eq!(parsed.len(), 3);
         assert!(!format!("{parsed:?}").contains("secret"));
+        assert_eq!(parsed[1].side_effect, "停止定时抓取");
+        assert_eq!(parsed[1].data_files, vec!["实时快讯缓存"]);
 
         let all = group_modules(&parsed, "");
         assert_eq!(all.iter().map(|g| g.key.as_str()).collect::<Vec<_>>(), ["overview", "ai", "other"]);

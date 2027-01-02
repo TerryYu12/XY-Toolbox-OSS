@@ -15,6 +15,8 @@ export { Entry, CompareDatum, AgentLane, WorkerChip, ZoneSummary, ZoneState, Zon
 import { AgentMonitorView, MonitorState, MonitorDiffLine, MonitorEventView, MonitorFileChip, MonitorTurnView, MonitorSessionItem, MonitorProjectGroup } from "agent_monitor_views.slint";
 export { MonitorState, MonitorDiffLine, MonitorEventView, MonitorFileChip, MonitorTurnView, MonitorSessionItem, MonitorProjectGroup }
 import { CleanerView, NodesView, TranslateView, ClipboardView } from "tools_views.slint";
+import { TotemView, TotemState } from "totem_view.slint";
+export { TotemState }
 import { UpdateState, UpdateDialogOverlay } from "update_dialog.slint";
 export { UpdateState }
 
@@ -68,6 +70,7 @@ component NavIcon inherits Rectangle {
         : root.mark == "ico:broom" ? "M 15 4 L 11 11 M 7 11 L 16 14 L 14 20 L 4 17 Z M 8 16 L 9 19 M 11 17 L 12 19.5"
         : root.mark == "ico:gear" ? "M 12 8.5 A 3.5 3.5 0 1 0 12 15.5 A 3.5 3.5 0 1 0 12 8.5 M 12 3 L 12 5.5 M 12 18.5 L 12 21 M 3 12 L 5.5 12 M 18.5 12 L 21 12 M 5.6 5.6 L 7.4 7.4 M 16.6 16.6 L 18.4 18.4 M 18.4 5.6 L 16.6 7.4 M 7.4 16.6 L 5.6 18.4"
         : root.mark == "ico:translate" ? "M 4 6 L 14 6 M 9 4 L 9 6 M 12 6 C 11 10 8.5 13 5 15 M 7 9.5 C 8.5 11.5 10.5 13.5 13 15 M 13.5 19.5 L 17 11 L 20.5 19.5 M 14.7 17 L 19.3 17"
+        : root.mark == "ico:totem" ? "M 12 3 L 20 12 L 12 21 L 4 12 Z M 12 8 L 16 12 L 12 16 L 8 12 Z"
         : root.mark == "ico:sidebar" ? "M 4 5 L 20 5 L 20 19 L 4 19 Z M 9.5 5 L 9.5 19"
         : root.mark == "ico:search" ? "M 10.5 4.5 A 6 6 0 1 0 10.5 16.5 A 6 6 0 1 0 10.5 4.5 M 15 15 L 20 20"
         : "";
@@ -374,6 +377,19 @@ export component MainWindow inherits Window {
     in property <[SettingsModuleGroup]> settings-module-groups;
     in property <int> settings-module-total;
     in property <int> settings-module-shown;
+    in property <bool> settings-module-saving;
+    in property <string> settings-module-status;
+    in property <bool> settings-module-status-warn;
+    in-out property <bool> module-dialog-open;
+    in property <string> module-dialog-id;
+    in property <string> module-dialog-name;
+    in property <string> module-dialog-side-effect;
+    in property <[string]> module-dialog-files;
+    in-out property <bool> module-dialog-delete-data;
+    callback install-module(string);
+    callback request-uninstall-module(string);
+    callback confirm-uninstall-module();
+    callback cancel-uninstall-module();
     in-out property <string> settings-quota-codex;
     in-out property <string> settings-quota-claude;
     in property <string> settings-quota-found-codex;
@@ -392,6 +408,13 @@ export component MainWindow inherits Window {
     in property <int> settings-health-summary-level;
     in property <string> settings-health-status;
     in property <[SettingsServiceItem]> settings-source-items;
+    in property <bool> settings-ai-prompt-compact: true;
+    in property <string> settings-ai-prompt-text;
+    in property <string> settings-ai-prompt-status;
+    in property <int> settings-ai-prompt-port: 8790;
+    in property <bool> settings-ai-prompt-ready;
+    callback set-ai-prompt-compact(bool);
+    callback copy-ai-prompt();
     in property <bool> briefing-older;
     in property <bool> briefing-newer;
     callback step-briefing(int);
@@ -625,9 +648,9 @@ export component MainWindow inherits Window {
                     Text { text: root.nav-labels[root.page]; font-size: 22px; font-weight: 700; color: Theme.tx; }
                     Text { text: root.page-notes[root.page]; font-size: 13px; color: Theme.tx2; overflow: elide; }
                 }
-                if root.page != 10: VerticalLayout { alignment: center; Button { text: root.busy ? "同步中" : "刷新"; enabled: root.tools-ready; clicked => { root.refresh(); } } }
+                if root.page != 10 && root.page != 22: VerticalLayout { alignment: center; Button { text: root.busy ? "同步中" : "刷新"; enabled: root.tools-ready; clicked => { root.refresh(); } } }
             }
-            if root.page != 0 && root.page != 1 && !(root.page >= 2 && root.page <= 6) && !root.redesigned-zone: Text { text: root.panel-status; overflow: elide; color: Theme.acc-tx; font-size: 13px; height: 20px; }
+            if root.page != 0 && root.page != 1 && !(root.page >= 2 && root.page <= 6) && root.page != 22 && !root.redesigned-zone: Text { text: root.panel-status; overflow: elide; color: Theme.acc-tx; font-size: 13px; height: 20px; }
             if root.page == 0: DashboardView {
                 vertical-stretch: 1;
                 days: root.days;
@@ -827,6 +850,9 @@ export component MainWindow inherits Window {
                 select-row(k, t, s, d) => { root.select-row(k, t, s, d); }
                 refresh => { root.refresh(); }
             }
+            if root.page == 22: TotemView {
+                vertical-stretch: 1;
+            }
             if root.page == 9 || ((root.page == 13 || root.page == 14 || (root.page >= 16 && root.page <= 20)) && !root.redesigned-zone): VerticalLayout {
                 spacing: 10px; vertical-stretch: 1;
                 if root.page == 9: SettingsView {
@@ -857,6 +883,9 @@ export component MainWindow inherits Window {
                     module-groups: root.settings-module-groups;
                     module-total: root.settings-module-total;
                     module-shown: root.settings-module-shown;
+                    module-saving: root.settings-module-saving;
+                    module-status: root.settings-module-status;
+                    module-status-warn: root.settings-module-status-warn;
                     quota-codex <=> root.settings-quota-codex;
                     quota-claude <=> root.settings-quota-claude;
                     quota-found-codex: root.settings-quota-found-codex;
@@ -875,14 +904,23 @@ export component MainWindow inherits Window {
                     health-summary-level: root.settings-health-summary-level;
                     health-status: root.settings-health-status;
                     source-items: root.settings-source-items;
+                    ai-prompt-compact: root.settings-ai-prompt-compact;
+                    ai-prompt-text: root.settings-ai-prompt-text;
+                    ai-prompt-status: root.settings-ai-prompt-status;
+                    ai-prompt-port: root.settings-ai-prompt-port;
+                    ai-prompt-ready: root.settings-ai-prompt-ready;
                     select-tab(idx) => { root.settings-select-tab(idx); }
                     pick-theme(key) => { root.pick-theme(key); }
                     set-density(v) => { root.set-density(v); }
                     save-appearance(k, e, r) => { root.save-appearance(k, e, r); }
                     save-hotkey(k, e, v) => { root.save-hotkey(k, e, v); }
                     filter-modules => { root.filter-settings-modules(); }
+                    install-module(id) => { root.install-module(id); }
+                    request-uninstall-module(id) => { root.request-uninstall-module(id); }
                     save-quota-config(cx, cl, clr) => { root.save-quota-config(cx, cl, clr); }
                     save-popup-scale(v) => { root.save-popup-scale(v); }
+                    set-ai-prompt-compact(v) => { root.set-ai-prompt-compact(v); }
+                    copy-ai-prompt() => { root.copy-ai-prompt(); }
                 }
                 if root.page != 9: HorizontalLayout {
                     spacing: 10px; vertical-stretch: 1;
@@ -973,6 +1011,87 @@ export component MainWindow inherits Window {
       if UpdateState.dialog-open: UpdateDialogOverlay {
           width: 100%;
           height: 100%;
+      }
+      if root.module-dialog-open: Rectangle {
+          width: 100%;
+          height: 100%;
+          background: #00000088;
+          TouchArea {
+              clicked => {
+                  if !root.settings-module-saving {
+                      root.cancel-uninstall-module();
+                  }
+              }
+          }
+          Rectangle {
+              x: (parent.width - self.width) / 2;
+              y: (parent.height - self.height) / 2;
+              width: min(460px, parent.width - 40px);
+              height: min(440px, parent.height - 48px);
+              border-radius: 14px;
+              background: Theme.s1;
+              border-width: 1px;
+              border-color: Theme.hair;
+              clip: true;
+              TouchArea {}
+              VerticalLayout {
+                  padding: 18px;
+                  spacing: 12px;
+                  HorizontalLayout {
+                      spacing: 8px;
+                      Text { text: "卸载功能模块"; font-size: 16px; font-weight: 700; color: Theme.tx; vertical-alignment: center; }
+                      Rectangle { horizontal-stretch: 1; }
+                      Text { text: root.module-dialog-id; font-size: 11px; color: Theme.tx2; vertical-alignment: center; }
+                  }
+                  Text {
+                      text: "确认卸载「" + root.module-dialog-name + "」？卸载后将隐藏左栏入口、物理隔离接口（404）、退出对应后台线程并释放内存缓存，重启也不会自启动。可随时重新安装。";
+                      font-size: 12.5px; color: Theme.tx; wrap: word-wrap;
+                  }
+                  if root.module-dialog-side-effect != "": Rectangle {
+                      border-radius: 8px;
+                      border-width: 1px;
+                      border-color: Theme.acc;
+                      background: Theme.acc-soft;
+                      HorizontalLayout {
+                          padding: 10px;
+                          Text { text: "连带影响：" + root.module-dialog-side-effect; font-size: 12px; color: Theme.acc-tx; wrap: word-wrap; horizontal-stretch: 1; }
+                      }
+                  }
+                  if root.module-dialog-files.length > 0: Rectangle {
+                      border-radius: 8px;
+                      border-width: 1px;
+                      border-color: Theme.hair;
+                      background: Theme.s2;
+                      VerticalLayout {
+                          padding: 10px;
+                          spacing: 6px;
+                          Text { text: "可删除的模块数据（账号凭据与共享配置不在清单内，不会删除）："; font-size: 11.5px; color: Theme.tx2; wrap: word-wrap; }
+                          for f in root.module-dialog-files: Text { text: "• " + f; font-size: 12px; color: Theme.tx; wrap: word-wrap; }
+                          CheckBox {
+                              text: "同时删除上述数据";
+                              checked <=> root.module-dialog-delete-data;
+                              enabled: !root.settings-module-saving;
+                          }
+                      }
+                  }
+                  Rectangle { vertical-stretch: 1; }
+                  HorizontalLayout {
+                      spacing: 10px;
+                      Rectangle { horizontal-stretch: 1; }
+                      Button {
+                          text: "取消";
+                          enabled: !root.settings-module-saving;
+                          clicked => { root.cancel-uninstall-module(); }
+                      }
+                      Button {
+                          text: root.settings-module-saving ? "卸载中…" : "确认卸载";
+                          checked: true;
+                          enabled: !root.settings-module-saving;
+                          clicked => { root.confirm-uninstall-module(); }
+                      }
+                  }
+              }
+          }
       }
     }
 }

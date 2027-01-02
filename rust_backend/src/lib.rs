@@ -2,6 +2,7 @@
 //! Both ports are mandatory so a test run can never reach the production service by default.
 mod agents;
 mod ai;
+mod ai_prompt;
 mod antigravity;
 mod antigravity_switcher;
 mod appearance;
@@ -35,18 +36,62 @@ mod sources;
 mod stats;
 mod sysmon;
 mod toolbox;
+pub mod totem;
 pub mod translate;
 mod weather;
 mod wsl;
 
 use serde_json::{json, Value};
-use std::{net::{Ipv4Addr, TcpListener}, path::PathBuf, sync::Arc};
+use std::{net::{Ipv4Addr, TcpListener}, path::PathBuf, sync::{Arc, Condvar, Mutex}, time::{Duration, Instant}};
+
+struct WorkerState { running: bool, stop: bool, gen: u64 }
+/// Wakeable stop/spawn coordinator so uninstalled modules keep zero background threads alive.
+pub(crate) struct WorkerCtl { state: Mutex<WorkerState>, wake: Condvar }
+struct WorkerExit(Arc<WorkerCtl>, u64);
+impl Drop for WorkerExit {
+    fn drop(&mut self) {
+        let mut s = self.0.state.lock().unwrap_or_else(|e| e.into_inner());
+        if s.gen == self.1 { s.running = false; }
+    }
+}
+impl WorkerCtl {
+    pub(crate) fn new() -> Arc<Self> { Arc::new(Self { state: Mutex::new(WorkerState { running: false, stop: false, gen: 0 }), wake: Condvar::new() }) }
+    fn start(self: &Arc<Self>, f: impl FnOnce(u64, WorkerExit) + Send + 'static) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        if s.running && !s.stop { return; }
+        s.gen = s.gen.wrapping_add(1);
+        let gen = s.gen;
+        s.running = true;
+        s.stop = false;
+        drop(s);
+        let exit = WorkerExit(self.clone(), gen);
+        std::thread::spawn(move || f(gen, exit));
+    }
+    fn stop(&self) {
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        s.stop = true;
+        self.wake.notify_all();
+    }
+    fn wait(&self, gen: u64, dur: Duration) -> bool {
+        let deadline = Instant::now() + dur;
+        let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            if s.stop || s.gen != gen { return true; }
+            let Some(rem) = deadline.checked_duration_since(Instant::now()) else { return false };
+            let (next, _) = self.wake.wait_timeout(s, rem).unwrap_or_else(|e| e.into_inner());
+            s = next;
+        }
+    }
+}
+const AI_MODULES: [&str; 4] = ["ai-news", "ai-briefing", "ai-rankings", "ai-compare"];
 
 /// What the program with the tray and the windows does for the pages.
 pub trait Desktop: Send + Sync {
     /// Shows the translation window in this size; false when it cannot.
     fn preview(&self, scale: f64) -> bool;
     fn show_window(&self) -> bool;
+    /// Notifies the desktop shell when a module is installed or uninstalled so UI-owned threads can exit or start.
+    fn sync_module(&self, _id: &str, _installed: bool) {}
 }
 /// `desktop` also moves hotkeys and window requests here; only for the program that owns the tray.
 pub struct Options { pub native_tools: bool, pub listen: u16, pub upstream: u16, pub data: PathBuf, pub clipboard: bool, pub fetch: bool, pub replay: Option<PathBuf>, pub model_port: Option<u16>, pub desktop: Option<Arc<dyn Desktop>> }
@@ -54,7 +99,7 @@ pub struct Options { pub native_tools: bool, pub listen: u16, pub upstream: u16,
 pub struct App { 
 codex: Option<Arc<codex::Codex>>, 
 antigravity_sw: Option<Arc<antigravity_switcher::Antigravity>>, 
-clash_inspector: Option<clash_inspector::ClashInspector>, clash_nodes: Option<Arc<clash_nodes::ClashNodes>>, tools: Option<Arc<cleaner::Cleaner>>, pub(crate) data_dir: PathBuf, local_appdata: PathBuf, listen_port: u16, sysmon: sysmon::Sysmon, toolbox: toolbox::Toolbox, pub hotkeys: hotkeys::Hotkeys, desktop: Option<Arc<dyn Desktop>>,  pub translate: Arc<translate::Translator>, pub local: Arc<local::Local>, pub refresh: Option<Arc<refresh::Refresher>>, pub epic: Option<Arc<epic::Epic>>, pub ai: ai::Library, pub clipboard: Option<clipboard::History>, pub appearance: appearance::Store, pub monitor: monitor::Monitor, pub quota: quota::Quota, pub stats: stats::Stats, pub sources: Arc<sources::Sources>, insight: insight::Insight, pub pulse: pulse::Pulse, pub weather: weather::Weather, pub upstream: u16 }
+clash_inspector: Option<clash_inspector::ClashInspector>, clash_nodes: Option<Arc<clash_nodes::ClashNodes>>, tools: Option<Arc<cleaner::Cleaner>>, pub(crate) data_dir: PathBuf, local_appdata: PathBuf, listen_port: u16, sysmon: sysmon::Sysmon, toolbox: toolbox::Toolbox, pub totem: Arc<totem::TotemModels>, pub hotkeys: hotkeys::Hotkeys, desktop: Option<Arc<dyn Desktop>>,  pub translate: Arc<translate::Translator>, pub local: Arc<local::Local>, pub refresh: Option<Arc<refresh::Refresher>>, pub epic: Option<Arc<epic::Epic>>, pub ai: ai::Library, pub clipboard: Option<clipboard::History>, clipboard_ctl: Arc<WorkerCtl>, refresh_ctl: Arc<WorkerCtl>, epic_ctl: Arc<WorkerCtl>, schedule_enabled: bool, pub appearance: appearance::Store, pub monitor: monitor::Monitor, pub quota: quota::Quota, pub stats: stats::Stats, pub sources: Arc<sources::Sources>, insight: insight::Insight, pub pulse: pulse::Pulse, pub weather: weather::Weather, pub upstream: u16 }
 
 impl App {
     /// `None` means the route has not been migrated yet.
@@ -79,7 +124,7 @@ impl App {
         if matches!((method, path), ("GET", "/api/clipboard/history") | ("POST", "/api/clipboard/action")) { return self.clipboard.is_some(); }
         if matches!((method, path), ("POST", "/api/ai/news/refresh" | "/api/ai/rankings/refresh") | ("GET", "/api/ai/rankings/refresh/status")) { return self.refresh.is_some(); }
         if matches!((method, path), ("GET", "/api/games/epic") | ("POST", "/api/games/epic/refresh" | "/api/games/epic/claim" | "/api/games/epic/auto" | "/api/games/epic/optout")) { return self.epic.is_some(); }
-        matches!((method, path), ("GET" | "POST", "/api/appearance" | "/api/appearance/scalars" | "/api/quota/config") | ("GET", "/api/translate/local/status") | ("POST", "/api/translate/local/select" | "/api/translate/local/toggle" | "/api/translate/local/pick" | "/api/translate/local/runtime/install" | "/api/translate/local/model/download" | "/api/translate/local/download/cancel" | "/api/translate/local/model/delete") | ("GET" | "POST", "/api/translate/config") | ("POST", "/api/translate") | ("GET", "/api/ai/image" | "/api/ai/news" | "/api/ai/briefings" | "/api/ai/rankings" | "/api/ai/models" | "/api/modules/state" | "/api/agent-monitor/state" | "/api/quota/overview"
+        matches!((method, path), ("GET" | "POST", "/api/appearance" | "/api/appearance/scalars" | "/api/quota/config") | ("GET", "/api/totem/models/status") | ("POST", "/api/totem/models/download" | "/api/totem/models/cancel" | "/api/totem/models/delete" | "/api/totem/convert") | ("GET", "/api/translate/local/status") | ("POST", "/api/translate/local/select" | "/api/translate/local/toggle" | "/api/translate/local/pick" | "/api/translate/local/runtime/install" | "/api/translate/local/model/download" | "/api/translate/local/download/cancel" | "/api/translate/local/model/delete") | ("GET" | "POST", "/api/translate/config") | ("POST", "/api/translate") | ("GET", "/api/ai/image" | "/api/ai/news" | "/api/ai/briefings" | "/api/ai/rankings" | "/api/ai/models" | "/api/modules/state" | "/api/agent-monitor/state" | "/api/quota/overview" | "/api/toolbox/ai_prompt"
             | "/api/stats/health" | "/api/stats/insight" | "/api/stats/summary" | "/api/stats/agents" | "/api/stats/models" | "/api/stats/daily" | "/api/stats/model-sources" | "/api/stats/pulse" | "/api/stats/rate-series" | "/api/stats/daily-heatmap" | "/api/weather" | "/api/sysmon" | "/api/webui/version") | ("OPTIONS", _))
     }
     /// The one migrated route that does not answer in JSON.
@@ -111,7 +156,7 @@ impl App {
             _ => return None,
         })
     }
-    fn answer(&self, method: &str, path: &str, query: &http::Query, body: http::Body) -> (u16, Value) {
+    fn answer(self: &Arc<Self>, method: &str, path: &str, query: &http::Query, body: http::Body) -> (u16, Value) {
         if modules::owner(path).is_some_and(|id| !self.installed(id)) { return (404, json!({"error": "not found"})); }
         let arg = |name: &str, default: &'static str| query.get(name).filter(|v| !v.is_empty()).unwrap_or(default).to_owned();
         if path.starts_with("/api/codex/") {
@@ -296,6 +341,11 @@ impl App {
                     Err(_) => (400, json!({"ok": false, "error": "局部外观配置 JSON 无效"})),
                 },
             },
+            ("GET", "/api/totem/models/status") => (200, self.totem.status()),
+            ("POST", "/api/totem/models/download") => self.totem.start_download(),
+            ("POST", "/api/totem/models/cancel") => self.totem.cancel(),
+            ("POST", "/api/totem/models/delete") => self.totem.delete_models(),
+            ("POST", "/api/totem/convert") => self.totem.convert(&body.object()),
             ("GET", "/api/translate/config") => (200, self.translate.config()),
             ("POST", "/api/translate/config") => (200, self.translate.save(&body.object())),
             ("GET", "/api/translate/local/status") => (200, self.local.status(["1", "true", "yes"].contains(&arg("probe", "").to_lowercase().as_str()))),
@@ -311,13 +361,29 @@ impl App {
             ("POST", "/api/modules/install") if self.tools.is_some() => {
                 let obj = body.object();
                 let id = obj["id"].as_str().unwrap_or("");
-                modules::install(id, &self.appearance, self.clipboard.as_ref())
+                let (code, mut val) = modules::install(id, &self.appearance, self.clipboard.as_ref());
+                if code == 200 {
+                    let mut extra = Vec::new();
+                    self.apply_module_hooks(id, true, &mut extra);
+                    if let Some(arr) = val["steps"].as_array_mut() {
+                        for s in extra { arr.push(json!(s)); }
+                    }
+                }
+                (code, val)
             }
             ("POST", "/api/modules/uninstall") if self.tools.is_some() => {
                 let obj = body.object();
                 let id = obj["id"].as_str().unwrap_or("");
                 let del = py::truthy(&obj["deleteData"]);
-                modules::uninstall(id, del, &self.data_dir, &self.local_appdata, &self.appearance, self.clipboard.as_ref())
+                let (code, mut val) = modules::uninstall(id, del, &self.data_dir, &self.local_appdata, &self.appearance, self.clipboard.as_ref());
+                if code == 200 {
+                    let mut extra = Vec::new();
+                    self.apply_module_hooks(id, false, &mut extra);
+                    if let Some(arr) = val["steps"].as_array_mut() {
+                        for s in extra { arr.push(json!(s)); }
+                    }
+                }
+                (code, val)
             }
             ("GET", "/api/sysmon") => (200, self.sysmon.card()),
             ("GET", "/api/webui/version") => (200, self.sysmon.version()),
@@ -338,6 +404,11 @@ impl App {
             ("GET", "/api/stats/daily") => (200, self.stats.daily().into()),
             ("GET", "/api/stats/tools") if self.tools.is_some() => (200, toolbox::tools_overview(&self.stats, &self.sources, stats::Window::from(query))),
             ("GET", "/api/toolbox/features") if self.tools.is_some() => (200, toolbox::features()),
+            ("GET", "/api/toolbox/ai_prompt") => {
+                let port = query.get("port").and_then(|s| s.parse::<u16>().ok()).filter(|&p| p > 0).unwrap_or(if self.listen_port > 0 { self.listen_port } else { 8790 });
+                let installed = modules::installed(&self.appearance.read_raw().unwrap_or(Value::Null));
+                (200, ai_prompt::build(port, &installed))
+            }
             ("GET", "/api/toolbox/status") if self.tools.is_some() => (200, py::without_secrets(self.toolbox.status(self.listen_port, &self.hotkeys.settings(), &self.translate.config(), &self.translate, &self.local))),
             ("GET", "/api/toolbox/check_update") if self.tools.is_some() => {
                 let force = matches!(query.get("force"), Some("1" | "true" | "True"));
@@ -359,6 +430,101 @@ impl App {
         }
     }
     pub fn installed(&self, module: &str) -> bool { modules::is_installed(&self.appearance.read_raw().unwrap_or(Value::Null), module) }
+    fn ensure_clipboard_worker(self: &Arc<Self>) {
+        if self.clipboard.is_none() || !self.installed("clipboard") { return; }
+        let app = self.clone();
+        self.clipboard_ctl.start(move |gen, _exit| loop {
+            if !app.installed("clipboard") { break; }
+            if let Some(c) = &app.clipboard { c.follow_module(true); c.poll(); }
+            if app.clipboard_ctl.wait(gen, clipboard::POLL) { break; }
+        });
+    }
+    fn ensure_refresh_worker(self: &Arc<Self>) {
+        let Some(refresh) = self.refresh.clone() else { return };
+        if !self.schedule_enabled || !AI_MODULES.iter().any(|id| self.installed(id)) { return; }
+        let app = self.clone();
+        self.refresh_ctl.start(move |gen, _exit| {
+            let ctl = app.refresh_ctl.clone();
+            refresh.schedule(app.translate.clone(), || AI_MODULES.iter().any(|id| app.installed(id)), |dur| ctl.wait(gen, dur));
+        });
+    }
+    fn ensure_epic_worker(self: &Arc<Self>) {
+        let Some(epic) = self.epic.clone() else { return };
+        if !self.schedule_enabled || !self.installed("games") { return; }
+        let app = self.clone();
+        self.epic_ctl.start(move |gen, _exit| {
+            let ctl = app.epic_ctl.clone();
+            epic.schedule(|| app.installed("games"), |dur| ctl.wait(gen, dur));
+        });
+    }
+    fn apply_module_hooks(self: &Arc<Self>, id: &str, install: bool, steps: &mut Vec<String>) {
+        match id {
+            "clipboard" => {
+                if install {
+                    self.ensure_clipboard_worker();
+                    if self.hotkeys.reload() { steps.push("剪贴板热键已重载".into()); }
+                } else {
+                    self.clipboard_ctl.stop();
+                    if self.hotkeys.reload() { steps.push("剪贴板热键已注销".into()); }
+                    steps.push("剪贴板轮询线程已退出并释放内存".into());
+                }
+            }
+            "translate" => {
+                if install {
+                    if let Some(d) = &self.desktop { d.sync_module("translate", true); }
+                    if self.hotkeys.reload() { steps.push("划词/OCR 热键已恢复（本地模型保持按需启动）".into()); }
+                } else {
+                    if let Some(d) = &self.desktop { d.sync_module("translate", false); }
+                    if self.hotkeys.reload() { steps.push("划词/OCR 热键已注销".into()); }
+                    let stopped = self.local.stop_managed();
+                    steps.push(if stopped { "本地翻译服务(8899)已停止".into() } else { "已请求停止本地翻译服务(8899)".into() });
+                }
+            }
+            "ai-briefing" | "ai-news" | "ai-rankings" | "ai-compare" => {
+                if install {
+                    self.ensure_refresh_worker();
+                } else {
+                    let caches: &[&str] = match id {
+                        "ai-briefing" => &["ai_briefings_cache.json"],
+                        "ai-news" => &["ai_news_cache.json"],
+                        "ai-rankings" => &["ai_rankings_cache.json", "ai_media_metadata_cache.json"],
+                        _ => &["ai_models_cache.json"],
+                    };
+                    self.ai.evict(caches);
+                    steps.push("已释放模块内存缓存".into());
+                    if !AI_MODULES.iter().any(|m| self.installed(m)) {
+                        self.refresh_ctl.stop();
+                        steps.push("AI 定时抓取已停止".into());
+                    }
+                }
+            }
+            "games" => {
+                if install {
+                    self.ensure_epic_worker();
+                } else {
+                    self.epic_ctl.stop();
+                    steps.push("Epic 自动巡检已停止".into());
+                }
+            }
+            "nodes" if !install => {
+                if let Some(n) = &self.clash_nodes {
+                    n.release_memory();
+                    steps.push("节点检测已停止并释放内存缓存".into());
+                }
+            }
+            "cleaner" if !install => {
+                if let Some(c) = &self.tools {
+                    c.release_memory();
+                    steps.push("磁盘清理扫描缓存已释放".into());
+                }
+            }
+            "totem-glyph" if !install => {
+                let _ = self.totem.cancel();
+                steps.push("图片转矢量模型下载任务已取消".into());
+            }
+            _ => {}
+        }
+    }
     fn body_limit(path: &str) -> usize { if path == "/api/appearance/scalars" { 4096 } else { 12_000_000 } }
 }
 
@@ -390,25 +556,13 @@ pub fn start(options: Options) -> std::io::Result<Arc<App>> {
     let clash_nodes = native_tools.then(|| clash_nodes::ClashNodes::new(&data, &appdata, &root));
     let monitor = monitor::Monitor::new(upstream, &data, codex.clone(), antigravity_sw.clone());
     let app = Arc::new(App {
-codex, antigravity_sw, clash_inspector, clash_nodes, tools, data_dir: data.clone(), local_appdata: root.clone(), listen_port: listen, sysmon: sysmon::Sysmon::new(&data), toolbox: toolbox::Toolbox::new(&data), hotkeys: hotkeys::Hotkeys::new(&data), desktop, local: Arc::new(local::Local::new(translate.clone())), translate, refresh, epic, ai: ai::Library::new(&data), clipboard, stats: stats::Stats::new(&user), sources: Arc::new(sources::Sources::new(&user, &data)), insight: insight::Insight::new(&user, &data), pulse: pulse::Pulse::new(&user, &data), weather: weather::Weather::default(), quota: quota::Quota::new(upstream, &data, &user, &root, &appdata, native_tools), monitor, appearance: appearance::Store::new(root.join("XiaoyuToolbox").join("appearance.json")), upstream });
+codex, antigravity_sw, clash_inspector, clash_nodes, tools, data_dir: data.clone(), local_appdata: root.clone(), listen_port: listen, sysmon: sysmon::Sysmon::new(&data), toolbox: toolbox::Toolbox::new(&data), totem: Arc::new(totem::TotemModels::new(&root)), hotkeys: hotkeys::Hotkeys::new(&data), desktop, local: Arc::new(local::Local::new(translate.clone())), translate, refresh, epic, ai: ai::Library::new(&data), clipboard, clipboard_ctl: WorkerCtl::new(), refresh_ctl: WorkerCtl::new(), epic_ctl: WorkerCtl::new(), schedule_enabled: replay.is_none() && fetch, stats: stats::Stats::new(&user), sources: Arc::new(sources::Sources::new(&user, &data)), insight: insight::Insight::new(&user, &data), pulse: pulse::Pulse::new(&user, &data), weather: weather::Weather::default(), quota: quota::Quota::new(upstream, &data, &user, &root, &appdata, native_tools), monitor, appearance: appearance::Store::new(root.join("XiaoyuToolbox").join("appearance.json")), upstream });
     // Reading all logs once takes several seconds; do it before the first page asks. Recent data first.
     let warm = app.clone();
     std::thread::spawn(move || { warm.pulse.pulse(&warm.sources); warm.sources.all(stats::Window { since: None, until: None }); });
-    if app.clipboard.is_some() {
-        let app = app.clone();
-        std::thread::spawn(move || loop {
-            if let Some(c) = &app.clipboard { c.follow_module(app.installed("clipboard")); c.poll(); }
-            std::thread::sleep(clipboard::POLL);
-        });
-    }
-    if let (Some(refresh), None) = (app.refresh.clone(), &replay) {
-        let app = app.clone();
-        std::thread::spawn(move || refresh.schedule(app.translate.clone(), || ["ai-news", "ai-briefing", "ai-rankings", "ai-compare"].iter().any(|id| app.installed(id))));
-    }
-    if let (Some(epic), None) = (app.epic.clone(), &replay) {
-        let app = app.clone();
-        std::thread::spawn(move || epic.schedule(|| app.installed("games")));
-    }
+    app.ensure_clipboard_worker();
+    app.ensure_refresh_worker();
+    app.ensure_epic_worker();
     let served = app.clone();
     std::thread::spawn(move || http::serve(listener, served));
     Ok(app)

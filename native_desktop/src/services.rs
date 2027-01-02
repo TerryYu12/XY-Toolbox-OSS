@@ -331,6 +331,11 @@ impl Page {
                     for sec in item["sections"].as_array().into_iter().flatten().take(24) {
                         let heading=value(sec,&["heading"]);
                         if !heading.is_empty(){ sections.push(format!("{}{heading}",crate::ai_epic::HEADING)); }
+                        if let Some(url)=sec["links"].as_array().into_iter().flatten()
+                            .find_map(|l| l["url"].as_str().filter(|u| crate::pages::web_url(u)))
+                        {
+                            sections.push(format!("{}{url}",crate::ai_epic::LINK));
+                        }
                         for line in sec["paragraphs"].as_array().into_iter().flatten().take(8).filter_map(as_text) { sections.push(line); }
                     }
                     (["title","name"],value(item,&["published_at","date"]),value(item,&["category"]),sections.join("\n\n"))

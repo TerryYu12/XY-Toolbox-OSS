@@ -1,7 +1,7 @@
 import { ScrollView, LineEdit, ComboBox, CheckBox } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 
-export struct BriefingSection { category: string, heading: string, body: string }
+export struct BriefingSection { category: string, heading: string, body: string, url: string }
 export struct NewsTimelineRow {
     key: string, title: string, time-short: string, source-meta: string,
     summary: string, hot: bool, selected: bool, has-url: bool, raw-sub: string, raw-detail: string
@@ -39,6 +39,7 @@ export global AiEpicState {
     in property <string> briefing-lead;
     in property <[BriefingSection]> briefing-top-sections;
     in property <[BriefingSection]> briefing-more-sections;
+    callback open-briefing-url(string);
 
     // 实时快讯 (Page 3)
     in property <[NewsTimelineRow]> news-items;
@@ -308,6 +309,13 @@ export component BriefingsView inherits Rectangle {
                             if sec.category != "": Text { text: sec.category; color: Theme.acc-tx; font-size: 11.5px; font-weight: 700; }
                             Text { text: sec.heading; color: Theme.tx; font-size: 16px; font-weight: 700; wrap: word-wrap; }
                             if sec.body != "": Text { text: sec.body; color: Theme.tx2; font-size: 12.5px; wrap: word-wrap; }
+                            if sec.url != "": HorizontalLayout {
+                                alignment: start;
+                                ActionPill {
+                                    text: "打开原文"; compact: true; outlined: true;
+                                    clicked => { AiEpicState.open-briefing-url(sec.url); }
+                                }
+                            }
                         }
                     }
                 }
@@ -320,7 +328,14 @@ export component BriefingsView inherits Rectangle {
                         border-radius: 10px; background: Theme.s1; border-width: 1px; border-color: Theme.hair;
                         VerticalLayout {
                             padding: 12px; spacing: 5px;
-                            Text { text: sec.heading; color: Theme.tx; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                            HorizontalLayout {
+                                spacing: 10px;
+                                Text { horizontal-stretch: 1; text: sec.heading; color: Theme.tx; font-size: 14px; font-weight: 700; wrap: word-wrap; }
+                                if sec.url != "": ActionPill {
+                                    text: "打开原文"; compact: true; outlined: true;
+                                    clicked => { AiEpicState.open-briefing-url(sec.url); }
+                                }
+                            }
                             if sec.body != "": Text { text: sec.body; color: Theme.tx2; font-size: 13px; wrap: word-wrap; }
                         }
                     }
